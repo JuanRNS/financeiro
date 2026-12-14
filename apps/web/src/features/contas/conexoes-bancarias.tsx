@@ -1,0 +1,236 @@
+"use client";
+
+import { conexaoPluggySchema, MEU_PLUGGY_CONNECTOR_ID } from "@financeiro/shared";
+import type { ConexaoPluggy, ConexaoPluggyDados, ConexoesPluggy, TokenPluggy } from "@financeiro/shared";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeftIcon, LinkIcon, RefreshCwIcon } from "lucide-react";
+import Link from "next/link";
+import type { PluggyConnect } from "pluggy-connect-sdk";
+import { useEffect, useRef, useState } from "react";
+import { Cabecalho } from "@/components/cabecalho";
+import { CampoTexto } from "@/components/campos";
+import { DialogoFormulario } from "@/components/dialogo-formulario";
+import { AlertaErro, Consulta, Vazio } from "@/components/estados";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { api } from "@/lib/api";
+import { useAcao } from "@/lib/consultas";
+import { formatarData } from "@/lib/formatos";
+import { errosPorCampo } from "@/lib/validacao";
+import type { ErrosDeCampo } from "@/lib/validacao";
+
+const CONSULTA = ["pluggy", "conexoes"] as const;
+
+const ESTADO_CONEXAO: Record<string, string> = {
+  UPDATED: "Conectado",
+  UPDATING: "Atualizando",
+  WAITING_USER_INPUT: "Aguardando autorização",
+  LOGIN_ERROR: "Requer atenção",
+  OUTDATED: "Desatualizado",
+  INDISPONIVEL: "Não foi possível consultar",
+};
+
+function CadastroPorId({ fechar, aoSalvar }: { fechar: () => void; aoSalvar: (conexao: ConexaoPluggy) => void }) {
+  const [itemId, setItemId] = useState("");
+  const [instituicao, setInstituicao] = useState("");
+  const [erros, setErros] = useState<ErrosDeCampo>({});
+  const cadastro = useAcao((dados: ConexaoPluggyDados) => api.criar<ConexaoPluggy>("pluggy/conexoes", dados), (conexao) => {
+    aoSalvar(conexao);
+    fechar();
+  });
+
+  function salvar() {
+    const dados = conexaoPluggySchema.safeParse({
+      itemId: itemId.trim(),
+      ...(instituicao.trim() && { instituicao: instituicao.trim() }),
+    });
+    setErros(dados.success ? {} : errosPorCampo(dados.error));
+    if (dados.success) cadastro.mutate(dados.data);
+  }
+
+  return (
+    <DialogoFormulario
+      titulo="Importar por Item ID"
+      descricao="Use o ID de uma conexão MeuPluggy já vinculada a esta aplicação no Dashboard da Pluggy."
+      aberto
+      aoMudar={(aberto) => { if (!aberto) fechar(); }}
+      aoEnviar={salvar}
+      enviando={cadastro.isPending}
+      erro={cadastro.error}
+    >
+      <CampoTexto id="pluggy-item-id" rotulo="Item ID" autoComplete="off" value={itemId}
+        onChange={(evento) => setItemId(evento.target.value)} erro={erros.itemId} />
+      <CampoTexto id="pluggy-instituicao" rotulo="Instituição (opcional)" value={instituicao}
+        onChange={(evento) => setInstituicao(evento.target.value)} erro={erros.instituicao} />
+    </DialogoFormulario>
+  );
+}
+
+export function ConexoesBancarias() {
+  const queryClient = useQueryClient();
+  const consulta = useQuery({ queryKey: CONSULTA, queryFn: () => api.obter<ConexoesPluggy>("pluggy/conexoes") });
+  const widget = useRef<PluggyConnect | null>(null);
+  const montado = useRef(false);
+  const [abrindo, setAbrindo] = useState(false);
+  const [cadastrando, setCadastrando] = useState(false);
+  const [erro, setErro] = useState<unknown>(null);
+  const [mensagem, setMensagem] = useState<string | null>(null);
+  const [pendente, setPendente] = useState<ConexaoPluggyDados | null>(null);
+  const solicitacaoAtual = useRef<symbol | null>(null);
+  const emConfirmacao = useRef(new Set<string>());
+
+  useEffect(() => {
+    montado.current = true;
+    return () => {
+      montado.current = false;
+      solicitacaoAtual.current = null;
+      const atual = widget.current;
+      widget.current = null;
+      if (atual) void atual.destroy().catch(() => undefined);
+    };
+  }, []);
+
+  function mostrarSalvo(conexao: ConexaoPluggy) {
+    setMensagem(conexao.status === "UPDATED" ? `${conexao.instituicao} registrado.` : "Conexão registrada. Acompanhe a situação na lista.");
+  }
+
+  async function registrar(dados: ConexaoPluggyDados) {
+    if (emConfirmacao.current.has(dados.itemId)) return;
+    emConfirmacao.current.add(dados.itemId);
+    setErro(null);
+    try {
+      const conexao = await api.criar<ConexaoPluggy>("pluggy/conexoes", dados);
+      setPendente((atual) => atual?.itemId === dados.itemId ? null : atual);
+      await queryClient.invalidateQueries({ queryKey: CONSULTA });
+      if (montado.current) mostrarSalvo(conexao);
+    } catch (falha) {
+      if (montado.current) {
+        setPendente(dados);
+        setErro(falha);
+      }
+    } finally {
+      emConfirmacao.current.delete(dados.itemId);
+    }
+  }
+
+  async function conectar() {
+    if (solicitacaoAtual.current || widget.current) return;
+    const solicitacao = Symbol();
+    solicitacaoAtual.current = solicitacao;
+    setAbrindo(true);
+    setMensagem(null);
+    setErro(null);
+    try {
+      const [{ PluggyConnect }, { accessToken }] = await Promise.all([
+        import("pluggy-connect-sdk"),
+        api.criar<TokenPluggy>("pluggy/connect-token"),
+      ]);
+      if (!montado.current || solicitacaoAtual.current !== solicitacao) return;
+      const instancia = new PluggyConnect({
+        connectToken: accessToken,
+        connectorIds: [MEU_PLUGGY_CONNECTOR_ID],
+        selectedConnectorId: MEU_PLUGGY_CONNECTOR_ID,
+        language: "pt",
+        onSuccess: ({ item }) => registrar({ itemId: item.id, connectToken: accessToken }),
+        onError: ({ code, data }) => {
+          if (code === "CONNECT_EMBED_ORIGIN_NOT_ALLOWED") {
+            setErro(new Error("A Pluggy bloqueou esta origem. Adicione o endereço do Financeiro aos domínios permitidos do Connect."));
+          } else if (code === "ITEM_USER_ALREADY_EXISTS") {
+            setErro(new Error("A Pluggy já tem um vínculo para esta conta. Confira a lista abaixo ou importe o Item ID do banco que falta."));
+          } else if (data?.item?.executionStatus === "USER_AUTHORIZATION_PENDING") {
+            return registrar({ itemId: data.item.id, connectToken: accessToken });
+          } else {
+            setErro(new Error("A Pluggy não concluiu a conexão. Confira a mensagem no widget."));
+          }
+        },
+        onClose: () => {
+          if (widget.current === instancia) widget.current = null;
+        },
+      });
+      widget.current = instancia;
+      await instancia.init();
+    } catch (falha) {
+      if (montado.current && solicitacaoAtual.current === solicitacao) {
+        widget.current = null;
+        setErro(falha);
+      }
+    } finally {
+      if (solicitacaoAtual.current === solicitacao) {
+        solicitacaoAtual.current = null;
+        setAbrindo(false);
+      }
+    }
+  }
+
+  return (
+    <>
+      <div>
+        <Button variant="ghost" size="sm" asChild>
+          <Link href="/contas"><ArrowLeftIcon aria-hidden="true" /> Contas e cartões</Link>
+        </Button>
+      </div>
+      <Cabecalho titulo="Conexões bancárias" descricao="Vincule ao Financeiro as contas autorizadas no Meu Pluggy.">
+        <Button variant="ghost" asChild>
+          <a href="https://meu.pluggy.ai/" target="_blank" rel="noreferrer">Autorizar banco no Meu Pluggy</a>
+        </Button>
+        <Button variant="outline" disabled={!consulta.data?.configurada} onClick={() => setCadastrando(true)}>
+          Importar por Item ID
+        </Button>
+        <Button disabled={abrindo || !consulta.data?.configurada} onClick={() => void conectar()}>
+          <LinkIcon aria-hidden="true" /> {abrindo ? "Abrindo…" : "Conectar banco"}
+        </Button>
+      </Cabecalho>
+      <AlertaErro erro={erro} />
+      {pendente && (
+        <div>
+          <Button variant="outline" size="sm" onClick={() => void registrar(pendente)}>Tentar salvar conexão novamente</Button>
+        </div>
+      )}
+      {mensagem && <p role="status" className="text-sm text-muted-foreground">{mensagem}</p>}
+      <Consulta consulta={consulta}>
+        {({ configurada, conexoes }) => !configurada ? (
+          <Vazio>Configure as credenciais da Pluggy no servidor para conectar bancos.</Vazio>
+        ) : conexoes.length === 0 ? (
+          <Vazio>Nenhum banco conectado.</Vazio>
+        ) : (
+          <Card className="py-0">
+            <CardContent className="px-0">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Instituição</TableHead>
+                    <TableHead>Situação</TableHead>
+                    <TableHead>Consentimento até</TableHead>
+                    <TableHead className="text-right">
+                      <Button variant="ghost" size="sm" disabled={consulta.isFetching} onClick={() => void consulta.refetch()}>
+                        <RefreshCwIcon aria-hidden="true" /> Atualizar
+                      </Button>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {conexoes.map((conexao) => (
+                    <TableRow key={conexao.itemId}>
+                      <TableCell className="font-medium">{conexao.instituicao}</TableCell>
+                      <TableCell>
+                        <Badge variant={conexao.status === "UPDATED" ? "secondary" : "outline"}>
+                          {ESTADO_CONEXAO[conexao.status] ?? "Situação não identificada"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell colSpan={2}>
+                        {conexao.consentimentoAte ? formatarData(conexao.consentimentoAte.slice(0, 10)) : "—"}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        )}
+      </Consulta>
+      {cadastrando && <CadastroPorId fechar={() => setCadastrando(false)} aoSalvar={mostrarSalvo} />}
+    </>
+  );
+}

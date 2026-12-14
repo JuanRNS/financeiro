@@ -1,0 +1,3 @@
+[install]
+# Fixa versões exatas ao adicionar dependências (sem ranges flutuantes).
+exact = true

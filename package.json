@@ -1,0 +1,14 @@
+{
+  "name": "financeiro",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "bun run --filter './packages/*' --filter './apps/api' --filter './apps/web' typecheck",
+    "lint": "bun run typecheck"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.3",
+    "typescript": "7.0.2"
+  }
+}

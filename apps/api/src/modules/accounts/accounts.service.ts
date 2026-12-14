@@ -1,0 +1,93 @@
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import type { ContaAtualizar, ContaCriar, TipoTransacao } from "@financeiro/shared";
+import { usuarioAtualId } from "../../common/current-user";
+import { PrismaService } from "../../common/prisma.service";
+import { paraContaResposta } from "./conta-resposta";
+import type { ContaComCartao, ContaResposta } from "./conta-resposta";
+
+const COM_CARTAO = { creditCard: true } as const;
+
+@Injectable()
+export class AccountsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async listar(): Promise<ContaResposta[]> {
+    const userId = await usuarioAtualId(this.prisma);
+    const contas = await this.prisma.account.findMany({ where: { userId }, include: COM_CARTAO, orderBy: { createdAt: "asc" } });
+    return Promise.all(contas.map((conta) => this.responder(conta)));
+  }
+
+  async criar(dados: ContaCriar): Promise<ContaResposta> {
+    const userId = await usuarioAtualId(this.prisma);
+    const { cartao } = dados;
+    // A escrita aninhada cria conta e cartão na mesma transação.
+    const conta = await this.prisma.account.create({
+      data: {
+        userId,
+        nome: dados.nome,
+        tipo: dados.tipo,
+        saldoInicial: dados.saldoInicialCentavos,
+        ...(cartao && {
+          creditCard: {
+            create: { diaFechamento: cartao.diaFechamento, diaVencimento: cartao.diaVencimento, limite: cartao.limiteCentavos },
+          },
+        }),
+      },
+      include: COM_CARTAO,
+    });
+    return this.responder(conta);
+  }
+
+  async atualizar(id: string, dados: ContaAtualizar): Promise<ContaResposta> {
+    const userId = await usuarioAtualId(this.prisma);
+    const existente = await this.prisma.account.findFirst({ where: { id, userId }, select: { tipo: true } });
+    if (!existente) throw new NotFoundException("conta não encontrada");
+    const { cartao } = dados;
+    if (cartao && existente.tipo !== "cartao") throw new BadRequestException("só contas do tipo cartão têm dados de cartão");
+    if (dados.saldoInicialCentavos !== undefined && existente.tipo === "cartao") {
+      throw new BadRequestException("Cartão não tem saldo inicial");
+    }
+    const conta = await this.prisma.account.update({
+      where: { id },
+      data: {
+        ...(dados.nome !== undefined && { nome: dados.nome }),
+        ...(dados.ativo !== undefined && { ativo: dados.ativo }),
+        ...(dados.saldoInicialCentavos !== undefined && { saldoInicial: dados.saldoInicialCentavos }),
+        ...(cartao && {
+          creditCard: {
+            update: {
+              ...(cartao.diaFechamento !== undefined && { diaFechamento: cartao.diaFechamento }),
+              ...(cartao.diaVencimento !== undefined && { diaVencimento: cartao.diaVencimento }),
+              ...(cartao.limiteCentavos !== undefined && { limite: cartao.limiteCentavos }),
+            },
+          },
+        }),
+      },
+      include: COM_CARTAO,
+    });
+    return this.responder(conta);
+  }
+
+  /** Saldo inicial + receitas − gastos − transferências que saem + transferências que entram, só confirmados. */
+  async saldoCentavos(accountId: string): Promise<number> {
+    const conta = await this.prisma.account.findUnique({ where: { id: accountId }, select: { saldoInicial: true } });
+    if (!conta) throw new NotFoundException("conta não encontrada");
+    const [saidasEReceitas, entradas] = await Promise.all([
+      this.prisma.transaction.groupBy({
+        by: ["tipo"],
+        where: { accountId, status: "confirmada" },
+        _sum: { valorCentavos: true },
+      }),
+      this.prisma.transaction.aggregate({
+        where: { contaDestinoId: accountId, tipo: "transferencia", status: "confirmada" },
+        _sum: { valorCentavos: true },
+      }),
+    ]);
+    const soma = (tipo: TipoTransacao): number => saidasEReceitas.find((g) => g.tipo === tipo)?._sum.valorCentavos ?? 0;
+    return conta.saldoInicial + soma("receita") - soma("gasto") - soma("transferencia") + (entradas._sum.valorCentavos ?? 0);
+  }
+
+  private async responder(conta: ContaComCartao): Promise<ContaResposta> {
+    return paraContaResposta(conta, conta.tipo === "cartao" ? undefined : await this.saldoCentavos(conta.id));
+  }
+}

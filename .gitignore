@@ -1,0 +1,11 @@
+node_modules/
+.env
+.env.*
+!.env.example
+dist/
+.next/
+coverage/
+backups/
+.superpowers/
+/apps/api/src/generated/
+.playwright-mcp/

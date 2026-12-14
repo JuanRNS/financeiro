@@ -1,0 +1,11 @@
+**/node_modules
+.env
+.env.*
+!.env.example
+backups
+.superpowers
+.git
+apps/api/src/generated
+**/dist
+**/.next
+coverage

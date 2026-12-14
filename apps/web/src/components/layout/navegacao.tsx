@@ -1,0 +1,153 @@
+"use client";
+
+import { cn } from "cn";
+import {
+  ArrowLeftRightIcon,
+  CalendarSyncIcon,
+  CreditCardIcon,
+  EllipsisIcon,
+  HandCoinsIcon,
+  LandmarkIcon,
+  LayoutDashboardIcon,
+  LogOutIcon,
+  ReceiptTextIcon,
+  TagsIcon,
+  WalletIcon,
+} from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useRef, useState } from "react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { api } from "@/lib/api";
+
+async function sair(): Promise<void> {
+  await api.criar("auth/logout");
+  window.location.assign("/login");
+}
+
+const ITENS = [
+  { href: "/", rotulo: "Painel", Icone: LayoutDashboardIcon },
+  { href: "/lancamentos", rotulo: "Lançamentos", Icone: ArrowLeftRightIcon },
+  { href: "/receitas", rotulo: "Receitas", Icone: HandCoinsIcon },
+  { href: "/faturas", rotulo: "Faturas", Icone: ReceiptTextIcon },
+  { href: "/parcelamentos", rotulo: "Parcelamentos", Icone: CreditCardIcon },
+  { href: "/emprestimos", rotulo: "Empréstimos", Icone: LandmarkIcon },
+  { href: "/recorrencias", rotulo: "Recorrências", Icone: CalendarSyncIcon },
+  { href: "/contas", rotulo: "Contas", Icone: WalletIcon },
+  { href: "/categorias", rotulo: "Categorias", Icone: TagsIcon },
+] as const;
+
+function ativo(caminho: string, href: string): boolean {
+  return href === "/" ? caminho === "/" : caminho === href || caminho.startsWith(`${href}/`);
+}
+
+export function BarraLateral() {
+  const caminho = usePathname();
+  return (
+    <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r bg-card md:flex">
+      <div className="flex h-16 items-center gap-2 px-5">
+        <span className="grid size-8 place-items-center rounded-lg bg-primary text-sm font-bold text-primary-foreground" aria-hidden="true">
+          F
+        </span>
+        <span className="text-base font-semibold tracking-tight">Financeiro</span>
+      </div>
+      <nav aria-label="Principal" className="grid gap-0.5 px-3 py-2">
+        {ITENS.map(({ href, rotulo, Icone }) => {
+          const atual = ativo(caminho, href);
+          return (
+            <Link
+              key={href}
+              href={href}
+              aria-current={atual ? "page" : undefined}
+              className={cn(
+                "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50",
+                atual && "bg-accent text-accent-foreground",
+              )}
+            >
+              <Icone className="size-4" aria-hidden="true" />
+              {rotulo}
+            </Link>
+          );
+        })}
+      </nav>
+      <button type="button" onClick={() => void sair()} className="mx-3 mt-auto mb-4 flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><LogOutIcon className="size-4" />Sair</button>
+    </aside>
+  );
+}
+
+// No celular cabem quatro atalhos fixos; o resto fica no "Mais".
+const FIXOS = ITENS.slice(0, 4);
+const EXTRAS = ITENS.slice(4);
+
+const ITEM_INFERIOR =
+  "flex w-full flex-col items-center gap-1 px-1 py-2 text-xs font-medium text-muted-foreground outline-none focus-visible:bg-muted";
+
+export function BarraInferior() {
+  const caminho = usePathname();
+  const [maisAberto, setMaisAberto] = useState(false);
+  const primeiroLink = useRef<HTMLAnchorElement>(null);
+  const extraAtivo = EXTRAS.some(({ href }) => ativo(caminho, href));
+
+  return (
+    <nav
+      aria-label="Principal"
+      className="fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+    >
+      <ul className="grid grid-cols-5">
+        {FIXOS.map(({ href, rotulo, Icone }) => {
+          const atual = ativo(caminho, href);
+          return (
+            <li key={href}>
+              <Link href={href} aria-current={atual ? "page" : undefined} className={cn(ITEM_INFERIOR, atual && "text-primary")}>
+                <Icone className="size-5" aria-hidden="true" />
+                {rotulo}
+              </Link>
+            </li>
+          );
+        })}
+        <li>
+          {/* O Dialog do Radix dá aria-expanded/aria-controls ao gatilho, prende o foco, fecha com Esc e devolve o foco. */}
+          <Dialog open={maisAberto} onOpenChange={setMaisAberto}>
+            <DialogTrigger aria-controls="menu-mais" className={cn(ITEM_INFERIOR, extraAtivo && "text-primary")}>
+              <EllipsisIcon className="size-5" aria-hidden="true" />
+              Mais
+            </DialogTrigger>
+            <DialogContent
+              id="menu-mais"
+              onOpenAutoFocus={(evento) => {
+                evento.preventDefault();
+                primeiroLink.current?.focus();
+              }}
+              className="top-auto bottom-0 max-w-full translate-y-0 rounded-b-none pb-[calc(1rem+env(safe-area-inset-bottom))] sm:max-w-full">
+              <DialogTitle>Mais seções</DialogTitle>
+              <DialogDescription className="sr-only">Outras telas do Financeiro.</DialogDescription>
+              <ul className="grid gap-1">
+                {EXTRAS.map(({ href, rotulo, Icone }, indice) => {
+                  const atual = ativo(caminho, href);
+                  return (
+                    <li key={href}>
+                      <Link
+                        href={href}
+                        aria-current={atual ? "page" : undefined}
+                        ref={indice === 0 ? primeiroLink : undefined}
+                        onClick={() => setMaisAberto(false)}
+                        className={cn(
+                          "flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
+                          atual && "bg-accent text-accent-foreground",
+                        )}
+                      >
+                        <Icone className="size-5 text-muted-foreground" aria-hidden="true" />
+                        {rotulo}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+              <button type="button" onClick={() => void sair()} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium hover:bg-muted"><LogOutIcon className="size-5" />Sair</button>
+            </DialogContent>
+          </Dialog>
+        </li>
+      </ul>
+    </nav>
+  );
+}

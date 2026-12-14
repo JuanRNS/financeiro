@@ -1,0 +1,312 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TipoConta {
+  corrente
+  cartao
+  dinheiro
+  vr_va
+}
+
+enum TipoCategoria {
+  gasto
+  receita
+}
+
+enum TipoTransacao {
+  gasto
+  receita
+  transferencia
+}
+
+enum StatusTransacao {
+  prevista
+  confirmada
+  cancelada
+}
+
+enum Origem {
+  bot
+  web
+  pluggy
+}
+
+enum StatusFatura {
+  aberta
+  fechada
+  paga
+}
+
+enum StatusParcelamento {
+  ativa
+  quitada
+  cancelada
+}
+
+enum StatusRecorrencia {
+  ativa
+  cancelada
+}
+
+enum StatusBotMessage {
+  aguardando
+  confirmada
+  descartada
+}
+
+// Valores monetários são sempre inteiros em centavos.
+
+model User {
+  id             String   @id @default(cuid())
+  nome           String
+  email          String?  @unique
+  passwordHash   String?  @map("password_hash")
+  totpSecret     String?  @map("totp_secret")
+  lastTotpCounter Int?    @map("last_totp_counter")
+  sessionVersion  Int      @default(0) @map("session_version")
+  telegramChatId String?  @unique @map("telegram_chat_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  accounts             Account[]
+  categories           Category[]
+  transactions         Transaction[]
+  installmentPurchases InstallmentPurchase[]
+  recurrences          Recurrence[]
+  botMessages          BotMessage[]
+  loans                Loan[]
+  pluggyConnections    PluggyConnection[]
+
+  @@map("users")
+}
+
+model Account {
+  id           String    @id @default(cuid())
+  userId       String    @map("user_id")
+  nome         String
+  tipo         TipoConta
+  saldoInicial Int       @default(0) @map("saldo_inicial")
+  ativo        Boolean   @default(true)
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  user                 User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  creditCard           CreditCard?
+  invoices             Invoice[]
+  transactions         Transaction[]         @relation("ContaOrigem")
+  transfersIn          Transaction[]         @relation("ContaDestino")
+  installmentPurchases InstallmentPurchase[]
+  recurrences          Recurrence[]
+
+  @@unique([userId, nome])
+  @@map("accounts")
+}
+
+model CreditCard {
+  accountId     String   @id @map("account_id")
+  diaFechamento Int      @map("dia_fechamento")
+  diaVencimento Int      @map("dia_vencimento")
+  limite        Int?     // Nulo para cartões sem limite fixo.
+  pluggyId      String?  @unique @map("pluggy_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  pluggyFaturasConsultadasEm DateTime? @map("pluggy_faturas_consultadas_em")
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  pluggyBills PluggyBill[]
+
+  @@map("credit_cards")
+}
+
+model PluggyBill {
+  accountId     String    @map("account_id")
+  pluggyId      String    @map("pluggy_id")
+  vencimento    DateTime  @db.Date
+  fechamento    DateTime? @db.Date
+  totalCentavos Int       @map("total_centavos")
+  cartao        CreditCard @relation(fields: [accountId], references: [accountId], onDelete: Restrict)
+
+  @@id([accountId, pluggyId])
+  @@map("pluggy_bills")
+}
+
+model Loan {
+  id                     String    @id @default(cuid())
+  userId                 String    @map("user_id")
+  pluggyId               String?   @map("pluggy_id")
+  instituicao            String
+  descricao              String
+  tipo                   TipoContratoCredito
+  valorContratadoCentavos Int?     @map("valor_contratado_centavos")
+  saldoDevedorCentavos    Int?     @map("saldo_devedor_centavos")
+  proximaParcelaCentavos  Int?     @map("proxima_parcela_centavos")
+  dataContrato            DateTime? @map("data_contrato") @db.Date
+  dataVencimento          DateTime? @map("data_vencimento") @db.Date
+  dataQuitacao            DateTime? @map("data_quitacao") @db.Date
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, pluggyId])
+  @@map("loans")
+}
+
+enum TipoContratoCredito {
+  emprestimo
+  financiamento
+  outro
+}
+
+model Invoice {
+  id             String       @id @default(cuid())
+  accountId      String       @map("account_id")
+  mesReferencia  String       @map("mes_referencia") // YYYY-MM
+  dataFechamento DateTime     @map("data_fechamento") @db.Date
+  dataVencimento DateTime     @map("data_vencimento") @db.Date
+  status         StatusFatura @default(aberta)
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  account      Account       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  transactions Transaction[]
+
+  @@unique([accountId, mesReferencia])
+  @@map("invoices")
+}
+
+model Category {
+  id        String        @id @default(cuid())
+  userId    String        @map("user_id")
+  nome      String
+  tipo      TipoCategoria
+  cor       String
+  icone     String
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
+
+  user                 User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  transactions         Transaction[]
+  installmentPurchases InstallmentPurchase[]
+  recurrences          Recurrence[]
+
+  // "Outros" existe tanto para gasto quanto para receita.
+  @@unique([userId, nome, tipo])
+  @@map("categories")
+}
+
+model Transaction {
+  id                    String          @id @default(cuid())
+  userId                String          @map("user_id")
+  accountId             String          @map("account_id")
+  contaDestinoId        String?         @map("conta_destino_id") // só em transferência
+  categoryId            String?         @map("category_id") // transferência não tem categoria
+  invoiceId             String?         @map("invoice_id")
+  installmentPurchaseId String?         @map("installment_purchase_id")
+  recurrenceId          String?         @map("recurrence_id")
+  parcelaNumero         Int?            @map("parcela_numero")
+  tipo                  TipoTransacao
+  valorCentavos         Int             @map("valor_centavos")
+  descricao             String
+  dataCompra            DateTime        @map("data_compra") @db.Date
+  mesCompetencia        String          @map("mes_competencia") // YYYY-MM
+  status                StatusTransacao
+  origem                Origem
+  externalId            String?         @map("external_id")
+  createdAt             DateTime        @default(now()) @map("created_at")
+  updatedAt             DateTime        @updatedAt @map("updated_at")
+
+  user                User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  account             Account              @relation("ContaOrigem", fields: [accountId], references: [id], onDelete: Restrict)
+  contaDestino        Account?             @relation("ContaDestino", fields: [contaDestinoId], references: [id], onDelete: Restrict)
+  category            Category?            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  invoice             Invoice?             @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  installmentPurchase InstallmentPurchase? @relation(fields: [installmentPurchaseId], references: [id], onDelete: Restrict)
+  recurrence          Recurrence?          @relation(fields: [recurrenceId], references: [id], onDelete: Restrict)
+
+  // Uma ocorrência por recorrência e data: o job diário fica idempotente. No cartão,
+  // duas ocorrências podem cair na mesma fatura (mesmo mesCompetencia).
+  @@unique([recurrenceId, dataCompra])
+  @@index([userId, mesCompetencia])
+  @@index([invoiceId])
+  @@map("transactions")
+}
+
+model InstallmentPurchase {
+  id                 String             @id @default(cuid())
+  userId             String             @map("user_id")
+  accountId          String             @map("account_id")
+  categoryId         String             @map("category_id")
+  descricao          String
+  valorTotalCentavos Int                @map("valor_total_centavos")
+  qtdParcelas        Int                @map("qtd_parcelas")
+  parcelasPagas      Int                @default(0) @map("parcelas_pagas")
+  dataCompra         DateTime           @map("data_compra") @db.Date
+  status             StatusParcelamento @default(ativa)
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  account      Account       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  category     Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  transactions Transaction[]
+
+  @@map("installment_purchases")
+}
+
+model Recurrence {
+  id            String            @id @default(cuid())
+  userId        String            @map("user_id")
+  accountId     String            @map("account_id")
+  categoryId    String            @map("category_id")
+  descricao     String
+  valorCentavos Int               @map("valor_centavos")
+  diaDoMes      Int               @map("dia_do_mes")
+  intervaloMeses Int             @default(1) @map("intervalo_meses")
+  inicio        DateTime          @db.Date
+  fim           DateTime?         @db.Date
+  status        StatusRecorrencia @default(ativa)
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  account      Account       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  category     Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  transactions Transaction[]
+
+  @@map("recurrences")
+}
+
+model BotMessage {
+  id               String           @id @default(cuid())
+  userId           String           @map("user_id")
+  mensagemOriginal String           @map("mensagem_original")
+  jsonInterpretado Json             @map("json_interpretado")
+  chatId           String?          @map("chat_id")
+  status           StatusBotMessage @default(aguardando)
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, chatId, status])
+  @@map("bot_messages")
+}
+
+
+model PluggyConnection {
+  userId      String   @map("user_id")
+  itemId      String   @map("item_id")
+  instituicao String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  user        User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([userId, itemId])
+  @@map("pluggy_connections")
+}

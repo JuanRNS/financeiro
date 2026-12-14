@@ -1,0 +1,72 @@
+import "reflect-metadata";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { ConflictException, NotFoundException } from "@nestjs/common";
+import { Test } from "@nestjs/testing";
+import type { TestingModule } from "@nestjs/testing";
+import { TEMPO_PREPARO_MS, criarUsuario, limparBanco, prepararBanco } from "../../../test/db";
+import { criarCategoria, criarCorrente } from "../../../test/fixtures";
+import { PrismaModule } from "../../common/prisma.module";
+import { PrismaService } from "../../common/prisma.service";
+import { paraDataISO } from "../transactions/datas";
+import { IncomesModule } from "./incomes.module";
+import { IncomesService } from "./incomes.service";
+
+let modulo: TestingModule;
+let prisma: PrismaService;
+let receitas: IncomesService;
+let userId: string;
+let corrente: string;
+let salario: string;
+
+beforeAll(async () => {
+  await prepararBanco();
+  modulo = await Test.createTestingModule({ imports: [PrismaModule, IncomesModule] }).compile();
+  await modulo.init();
+  prisma = modulo.get(PrismaService);
+  receitas = modulo.get(IncomesService);
+}, TEMPO_PREPARO_MS);
+
+afterAll(() => modulo.close());
+
+beforeEach(async () => {
+  await limparBanco(prisma);
+  userId = await criarUsuario(prisma);
+  corrente = await criarCorrente(prisma, userId);
+  salario = await criarCategoria(prisma, userId, "receita");
+});
+
+async function lancar(tipo: "gasto" | "receita", dataCompra: string, status: "prevista" | "confirmada" = "prevista"): Promise<string> {
+  const lancamento = await prisma.transaction.create({
+    data: {
+      userId,
+      accountId: corrente,
+      categoryId: salario,
+      tipo,
+      valorCentavos: 500000,
+      descricao: "Salário",
+      dataCompra: new Date(dataCompra),
+      mesCompetencia: dataCompra.slice(0, 7),
+      status,
+      origem: "web",
+    },
+  });
+  return lancamento.id;
+}
+
+test("lista só receitas previstas, da mais antiga para a mais nova", async () => {
+  await lancar("receita", "2026-11-05");
+  await lancar("receita", "2026-10-05");
+  await lancar("receita", "2026-09-05", "confirmada");
+  await lancar("gasto", "2026-10-01");
+  const previstas = await receitas.listarPrevistas();
+  expect(previstas.map((r) => paraDataISO(r.dataCompra))).toEqual(["2026-10-05", "2026-11-05"]);
+});
+
+test("confirmar marca o recebimento; repetir ou confirmar gasto responde 409", async () => {
+  const receita = await lancar("receita", "2026-10-05");
+  expect((await receitas.confirmar(receita)).status).toBe("confirmada");
+  expect(await receitas.confirmar(receita).catch((e: unknown) => e)).toBeInstanceOf(ConflictException);
+  const gasto = await lancar("gasto", "2026-10-01");
+  expect(await receitas.confirmar(gasto).catch((e: unknown) => e)).toBeInstanceOf(ConflictException);
+  expect(await receitas.confirmar("nao-existe").catch((e: unknown) => e)).toBeInstanceOf(NotFoundException);
+});

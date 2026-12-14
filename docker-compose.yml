@@ -1,0 +1,75 @@
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: financeiro
+      POSTGRES_PASSWORD: financeiro
+      POSTGRES_DB: financeiro
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./scripts/db-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U financeiro -d financeiro"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backup:
+    image: postgres:18
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: financeiro
+      PGPASSWORD: financeiro
+      PGDATABASE: financeiro
+    volumes:
+      - ./scripts/backup/backup.sh:/scripts/backup.sh:ro
+      - ./backups:/backups
+    entrypoint: ["sh", "-c", "while true; do sh /scripts/backup.sh || true; sleep 86400; done"]
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://financeiro:financeiro@db:5432/financeiro
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3001:3001"
+    # /api/health é público e faz SELECT 1: saudável só com a API de pé e o banco acessível.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    # Só o que o proxy precisa; o compose interpola a chave a partir do .env da raiz.
+    environment:
+      API_STATIC_KEY: ${API_STATIC_KEY}
+      API_URL: http://api:3001
+      WEB_HOSTS_PERMITIDOS: ${WEB_HOSTS_PERMITIDOS:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    # A porta 3000 do host é usada por outro projeto.
+    ports:
+      - "127.0.0.1:3100:3000"
+
+volumes:
+  pgdata:

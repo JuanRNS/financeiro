@@ -1,0 +1,75 @@
+# Implantação na VPS: imagens publicadas pelo workflow e web acessível somente em loopback.
+# O cloudflared na rede igd-network deve apontar o domínio para http://financeiro-web:3000.
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: financeiro
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      POSTGRES_DB: financeiro
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U financeiro -d financeiro"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backup:
+    image: postgres:18
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: financeiro
+      PGPASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      PGDATABASE: financeiro
+    volumes:
+      - ./scripts/backup/backup.sh:/scripts/backup.sh:ro
+      - ./backups:/backups
+    entrypoint: ["sh", "-c", "while true; do sh /scripts/backup.sh || true; sleep 86400; done"]
+
+  api:
+    image: ghcr.io/juanrns/financeiro-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?defina DATABASE_URL no .env}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  web:
+    image: ghcr.io/juanrns/financeiro-web:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      API_STATIC_KEY: ${API_STATIC_KEY:?defina API_STATIC_KEY no .env}
+      API_URL: http://api:3001
+      WEB_HOSTS_PERMITIDOS: financeiro.juanrnsdev.com.br,127.0.0.1:3200,localhost:3200
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3200:3000"
+    networks:
+      default:
+      tunnel:
+        aliases:
+          - financeiro-web
+
+volumes:
+  pgdata:
+
+networks:
+  tunnel:
+    external: true
+    name: igd-network

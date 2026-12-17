@@ -4,7 +4,7 @@
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
     "test": "bun test",
-    "typecheck": "bun run --filter './packages/*' --filter './apps/api' --filter './apps/web' typecheck",
+    "typecheck": "bun run --filter './packages/*' --filter './apps/api' --filter './apps/web' --filter './apps/mcp' typecheck",
     "lint": "bun run typecheck"
   },
   "devDependencies": {

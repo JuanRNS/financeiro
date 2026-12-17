@@ -40,6 +40,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      MCP_ACCESS_TOKEN: "" # Nunca entregar a credencial externa ao backend.
       DATABASE_URL: postgresql://financeiro:financeiro@db:5432/financeiro
     depends_on:
       db:
@@ -70,6 +71,23 @@ services:
     # A porta 3000 do host é usada por outro projeto.
     ports:
       - "127.0.0.1:3100:3000"
+
+  mcp:
+    profiles: ["mcp"]
+    restart: unless-stopped
+    environment:
+      MCP_API_URL: http://api:3001
+      MCP_INTERNAL_KEY: ${MCP_INTERNAL_KEY:-}
+      MCP_ACCESS_TOKEN: ${MCP_ACCESS_TOKEN:-}
+      MCP_ALLOWED_ORIGINS: ${MCP_ALLOWED_ORIGINS:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    build:
+      context: .
+      dockerfile: apps/mcp/Dockerfile
+    ports:
+      - "127.0.0.1:3002:3002"
 
 volumes:
   pgdata:

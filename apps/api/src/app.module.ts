@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 import { AuthGuard } from "./modules/auth/auth.guard";
+import { McpLeituraModule } from "./modules/mcp-leitura/mcp-leitura.module";
 import { AuthModule } from "./modules/auth/auth.module";
 import { ApiKeyGuard } from "./common/api-key.guard";
 import { MensagemErroFilter } from "./common/mensagem-erro.filter";
@@ -23,6 +24,7 @@ import { TransactionsModule } from "./modules/transactions/transactions.module";
   imports: [
     PrismaModule,
     AuthModule,
+    McpLeituraModule,
     RelogioModule,
     AccountsModule,
     CategoriesModule,

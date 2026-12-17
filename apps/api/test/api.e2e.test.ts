@@ -433,3 +433,35 @@ function cookieDoTeste(valor: unknown): string {
   if (!Array.isArray(valor) || typeof valor[0] !== "string") throw new Error("set-cookie ausente");
   return valor[0].split(";")[0] ?? "";
 }
+
+test("MCP: chave distinta, dono explícito, acesso isolado e nenhuma rota de escrita", async () => {
+  const chaveMcp = "chave-de-integracao-de-teste-com-32";
+  const anterior = { chave: process.env.MCP_INTERNAL_KEY, dono: process.env.MCP_OWNER_USER_ID };
+  process.env.MCP_INTERNAL_KEY = chaveMcp;
+  await prisma.user.update({ where: { id: userId }, data: { createdAt: new Date("2026-01-01") } });
+  const segundo = await prisma.user.create({ data: { nome: "Dono MCP", totpSecret: "JBSWY3DPEHPK3PXP" } });
+  process.env.MCP_OWNER_USER_ID = segundo.id;
+  try {
+    await prisma.account.create({ data: { userId, nome: "Conta privada do primeiro", tipo: "corrente", saldoInicial: 100 } });
+    await prisma.account.create({ data: { userId: segundo.id, nome: "Conta do MCP", tipo: "corrente", saldoInicial: 200 } });
+    const servidor = app.getHttpServer();
+    const rota = "/api/integracoes/mcp/consultar_saldos";
+    expect((await request(servidor).get(rota)).status).toBe(401);
+    expect((await request(servidor).get(rota).set("x-api-key", CHAVE).set("Cookie", cookieAutenticado)).status).toBe(401);
+    const consulta = await request(servidor).get(rota).set("x-mcp-api-key", chaveMcp);
+    expect(consulta.status).toBe(200);
+    expect(consulta.headers["cache-control"]).toBe("no-store");
+    expect(consulta.body.dados.contas.itens).toEqual([{ nome: "Conta do MCP", tipo: "corrente", saldoCentavos: 200 }]);
+    expect((await request(servidor).get(rota + "?userId=" + userId).set("x-mcp-api-key", chaveMcp)).status).toBe(400);
+    expect((await request(servidor).get("/api/integracoes/mcp/pagar_fatura").set("x-mcp-api-key", chaveMcp)).status).toBe(404);
+    expect((await request(servidor).post("/api/transactions").set("x-mcp-api-key", chaveMcp).send({})).status).toBe(401);
+    expect((await request(servidor).post(rota).set("x-mcp-api-key", chaveMcp)).status).not.toBe(200);
+    const web = await request(servidor).get("/api/accounts").set("x-api-key", CHAVE).set("Cookie", cookieAutenticado);
+    expect(web.body.map((c: { nome: string }) => c.nome)).toEqual(["Conta privada do primeiro"]);
+    delete process.env.MCP_OWNER_USER_ID;
+    expect((await request(servidor).get(rota).set("x-mcp-api-key", chaveMcp)).status).toBe(401);
+  } finally {
+    if (anterior.chave === undefined) delete process.env.MCP_INTERNAL_KEY; else process.env.MCP_INTERNAL_KEY = anterior.chave;
+    if (anterior.dono === undefined) delete process.env.MCP_OWNER_USER_ID; else process.env.MCP_OWNER_USER_ID = anterior.dono;
+  }
+});

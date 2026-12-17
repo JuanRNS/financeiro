@@ -219,3 +219,7 @@ Para publicar as imagens no GHCR e preparar a VPS com Cloudflare Tunnel, veja [d
   Corrija e tente de novo; o motivo aparece em `docker compose logs api`.
 - **Web mostra erro 403:** o endereço usado no navegador não está na lista de hosts permitidos. Use `localhost:3100` ou `127.0.0.1:3100`, ou acrescente o endereço em `WEB_HOSTS_PERMITIDOS` e rode `docker compose up -d`.
 - **Web mostra erro 500 ou 502:** `API_STATIC_KEY` vazia no `.env`, ou a API ainda subindo. Confira `docker compose ps` e `docker compose logs api`.
+
+## Integração MCP (piloto de leitura)
+
+Veja [MCP Financeiro](docs/mcp-financeiro.md) para testar o conector independente de consulta, sem acesso de escrita nem sincronização de extratos.

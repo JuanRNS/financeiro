@@ -15,3 +15,4 @@ export * from "./schemas/bot";
 export * from "./schemas/painel";
 export * from "./schemas/emprestimos";
 export * from "./schemas/conexoes-pluggy";
+export * from "./schemas/mcp-leitura";

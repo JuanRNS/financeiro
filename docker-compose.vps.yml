@@ -37,6 +37,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      MCP_ACCESS_TOKEN: "" # Nunca entregar a credencial externa ao backend.
       DATABASE_URL: ${DATABASE_URL:?defina DATABASE_URL no .env}
     depends_on:
       db:
@@ -65,6 +66,24 @@ services:
       tunnel:
         aliases:
           - financeiro-web
+
+  mcp:
+    profiles: ["mcp"]
+    restart: unless-stopped
+    environment:
+      MCP_API_URL: http://api:3001
+      MCP_INTERNAL_KEY: ${MCP_INTERNAL_KEY:-}
+      MCP_ACCESS_TOKEN: ${MCP_ACCESS_TOKEN:-}
+      MCP_ALLOWED_ORIGINS: ${MCP_ALLOWED_ORIGINS:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    image: ghcr.io/juanrns/financeiro-mcp:${IMAGE_TAG:-latest}
+    networks:
+      default:
+      tunnel:
+        aliases:
+          - financeiro-mcp
 
 volumes:
   pgdata:

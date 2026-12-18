@@ -58,6 +58,8 @@ jobs:
             dockerfile: apps/api/Dockerfile
           - service: web
             dockerfile: apps/web/Dockerfile
+          - service: mcp
+            dockerfile: apps/mcp/Dockerfile
     permissions:
       contents: read
       packages: write

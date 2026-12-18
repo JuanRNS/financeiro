@@ -36,6 +36,7 @@ export function criarServidor(consultar: Consultar, registrar: (evento: Record<s
 export function criarHandler(config: { token: string; origensPermitidas?: string[]; consultar: Consultar; registrar?: (evento: Record<string, unknown>) => void }) {
   if (config.token.length < 32) throw new Error("MCP_ACCESS_TOKEN deve ter pelo menos 32 caracteres");
   const esperado = hash(`Bearer ${config.token}`);
+  const registrarRecusa = config.registrar ?? ((evento: Record<string, unknown>) => console.info(JSON.stringify(evento)));
   let janela = Date.now();
   let chamadas = 0;
   let simultaneas = 0;
@@ -44,9 +45,20 @@ export function criarHandler(config: { token: string; origensPermitidas?: string
     if (path === "/health" && req.method === "GET") return Response.json({ ok: true }, { headers: semCache });
     if (path !== "/mcp") return new Response(null, { status: 404, headers: semCache });
     const origem = req.headers.get("origin");
-    if (origem !== null && !config.origensPermitidas?.includes(origem)) return new Response(null, { status: 403, headers: semCache });
+    const origemValida = origem === null || origem === "null" ||
+      (origem.length <= 255 && /^https?:\/\//.test(origem) && URL.parse(origem)?.origin === origem);
+    const ray = req.headers.get("cf-ray");
+    const contexto = {
+      origem: origemValida ? origem : "inválida",
+      ...(ray && /^[a-f0-9]{16}-[A-Z]{3}$/.test(ray) ? { cfRay: ray } : {}),
+    };
+    if (origem !== null && !config.origensPermitidas?.includes(origem)) {
+      registrarRecusa({ resultado: "acesso_recusado", status: 403, motivo: "origem_nao_permitida", ...contexto });
+      return new Response(null, { status: 403, headers: semCache });
+    }
     const auth = req.headers.get("authorization");
     if (!auth || !timingSafeEqual(hash(auth), esperado)) {
+      registrarRecusa({ resultado: "acesso_recusado", status: 401, motivo: auth ? "token_invalido" : "token_ausente", ...contexto });
       return Response.json({ erro: "autenticação necessária" }, { status: 401, headers: { ...semCache, "www-authenticate": 'Bearer realm="financeiro-mcp"' } });
     }
     if (req.method !== "POST") return new Response(null, { status: 405, headers: { ...semCache, allow: "POST" } });

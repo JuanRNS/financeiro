@@ -46,7 +46,7 @@ O MCP não publica porta no host na VPS. Somente quando a autenticação do clie
 
 O piloto usa **Bearer estático revogável**, não OAuth. Valide primeiro se o Muse da sua conta permite o cabeçalho Authorization em um conector personalizado; se exigir OAuth, configure um provedor de autorização compatível e implemente discovery/verificação de tokens antes de expor dados reais. Não use token na URL, não desative a autenticação e não use a chave de sessão web.
 
-O transporte é Streamable HTTP sem sessão/SSE, respondendo em JSON. O servidor exige o token em todas as requisições do protocolo, limita o corpo a 16 KiB, aplica limite de 60 requisições por minuto e quatro simultâneas, e registra apenas nome da ferramenta, resultado e duração. O token externo nunca é encaminhado à API, e a chave interna nunca é enviada ao cliente. A revogação exige substituir o token e reiniciar o MCP; remover o dono/chave interna da API e reiniciá-la encerra o acesso da integração.
+O transporte é Streamable HTTP sem sessão/SSE, respondendo em JSON. O servidor exige o token em todas as requisições do protocolo, limita o corpo a 16 KiB, aplica limite de 60 requisições por minuto e quatro simultâneas, e registra nome da ferramenta, resultado e duração das consultas. Para recusas HTTP 401 e 403, o log registra status, motivo, origem HTTP e identificador Cloudflare quando disponível, sem registrar credenciais ou dados financeiros. O token externo nunca é encaminhado à API, e a chave interna nunca é enviada ao cliente. A revogação exige substituir o token e reiniciar o MCP; remover o dono/chave interna da API e reiniciá-la encerra o acesso da integração.
 
 ## Validar
 

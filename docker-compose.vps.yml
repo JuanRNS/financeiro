@@ -78,7 +78,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    image: ghcr.io/juanrns/financeiro-mcp:${IMAGE_TAG:-latest}
+    image: ghcr.io/juanrns/financeiro-mcp:${MCP_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     networks:
       default:
       tunnel:

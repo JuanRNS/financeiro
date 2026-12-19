@@ -23,21 +23,21 @@ export function FaturasAbertas({ faturas, className }: { faturas: PainelMes["fat
               <li key={fatura.invoiceId}>
                 <Link
                   href={`/faturas/${fatura.invoiceId}`}
-                  className="flex items-center gap-3 rounded-lg px-2 py-2 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+                  className="flex items-center gap-2 rounded-lg px-2 py-2 hover:bg-muted focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
                 >
-                  <div className="grid flex-1 gap-0.5">
-                    <span className="text-sm font-medium">
+                  <div className="grid min-w-0 flex-1 grid-cols-1 gap-0.5">
+                    <span className="text-sm font-medium wrap-anywhere">
                       {fatura.conta} · {nomeDoMes(fatura.mesReferencia)}
                     </span>
                     <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                      <Badge variant={fatura.status === "fechada" ? "secondary" : "outline"}>
+                      <Badge className="h-auto min-h-5 max-w-full whitespace-normal" variant={fatura.status === "fechada" ? "secondary" : "outline"}>
                         {fatura.status === "fechada" ? "Fechada — a pagar" : "Aberta — ciclo atual"}
                       </Badge>
                       Vence em {formatarData(fatura.dataVencimento)}
                     </span>
                   </div>
                   <Dinheiro centavos={fatura.totalCentavos} className="text-sm font-medium" />
-                  <ChevronRightIcon className="size-4 text-muted-foreground" aria-hidden="true" />
+                  <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 </Link>
               </li>
             ))}

@@ -57,7 +57,7 @@
   --accent-foreground: oklch(0.25 0.03 195);
   --destructive: oklch(0.53 0.19 27);
   --border: oklch(0.905 0.006 95);
-  --input: oklch(0.86 0.008 95);
+  --input: oklch(0.63 0.012 95);
   --ring: oklch(0.55 0.09 195);
   --receita: oklch(0.47 0.11 155);
   --gasto: oklch(0.5 0.15 25);
@@ -83,7 +83,7 @@
     --accent-foreground: oklch(0.95 0.004 95);
     --destructive: oklch(0.7 0.17 25);
     --border: oklch(1 0 0 / 11%);
-    --input: oklch(1 0 0 / 18%);
+    --input: oklch(1 0 0 / 38%);
     --ring: oklch(0.7 0.08 190);
     --receita: oklch(0.78 0.13 155);
     --gasto: oklch(0.76 0.12 25);

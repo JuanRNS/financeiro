@@ -33,7 +33,7 @@ export function DialogoFormulario({ titulo, descricao, aberto, aoMudar, aoEnviar
 
   return (
     <Dialog open={aberto} onOpenChange={aoMudar}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{titulo}</DialogTitle>
           <DialogDescription className={descricao ? undefined : "sr-only"}>{descricao ?? titulo}</DialogDescription>

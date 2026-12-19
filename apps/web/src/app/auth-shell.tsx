@@ -26,7 +26,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
     <BarraLateral />
     <div className="md:pl-60">
       <header className="flex h-14 items-center gap-2 border-b bg-card px-4 md:hidden"><span className="grid size-7 place-items-center rounded-md bg-primary text-xs font-bold text-primary-foreground" aria-hidden="true">F</span><span className="font-semibold tracking-tight">Financeiro</span></header>
-      <main id="conteudo" className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 pt-6 pb-28 md:px-8 md:pt-8 md:pb-12">{children}</main>
+      <main id="conteudo" tabIndex={-1} className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-8 md:pt-8 md:pb-12">{children}</main>
     </div>
     <BarraInferior />
   </>;

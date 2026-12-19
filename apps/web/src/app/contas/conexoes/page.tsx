@@ -1,8 +1,5 @@
-import type { Metadata } from "next";
-import { ConexoesBancarias } from "@/features/contas/conexoes-bancarias";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Conexões bancárias" };
-
-export default function PaginaConexoesBancarias() {
-  return <ConexoesBancarias />;
+export default function Pagina() {
+  redirect("/pluggy");
 }

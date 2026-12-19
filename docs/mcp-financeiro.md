@@ -42,6 +42,10 @@ docker compose -f docker-compose.vps.yml --profile mcp up -d api mcp
 
 O MCP não publica porta no host na VPS. Somente quando a autenticação do cliente estiver confirmada, aponte um hostname HTTPS dedicado no Cloudflare Tunnel para `http://financeiro-mcp:3002`, sem expor a API ou o banco. Configure `MCP_ALLOWED_ORIGINS` apenas se necessário, com origens HTTPS explícitas; requisições com Origin desconhecida são recusadas.
 
+## Tela de conexão
+
+No Financeiro, abra **MCP** para copiar a URL, ver um exemplo de configuração e consultar a lista de ferramentas. Em VPS, defina `MCP_PUBLIC_URL` com a URL HTTPS do servidor, incluindo `/mcp`, e recrie o serviço web para aplicar a variável. Em localhost, a tela oferece o endereço padrão da porta 3002. Distribua o token de acesso pelo canal de credenciais habitual e configure-o no cliente.
+
 ## Muse / autorização
 
 O piloto usa **Bearer estático revogável**, não OAuth. Valide primeiro se o Muse da sua conta permite o cabeçalho Authorization em um conector personalizado; se exigir OAuth, configure um provedor de autorização compatível e implemente discovery/verificação de tokens antes de expor dados reais. Não use token na URL, não desative a autenticação e não use a chave de sessão web.

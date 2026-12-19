@@ -1,11 +1,14 @@
 "use client";
 
 import { cn } from "cn";
+import { ArrowDownIcon, ArrowDownUpIcon, ArrowUpIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import { Confirmar } from "@/components/confirmar";
 import { Status } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ValorLancamento } from "@/components/valor";
 import { api } from "@/lib/api";
@@ -72,51 +75,113 @@ function Acoes({ lancamento, fatura, aoEditar }: { lancamento: Lancamento; fatur
   );
 }
 
+const COLUNAS = [
+  { id: "data", rotulo: "Data", classe: "w-28" },
+  { id: "descricao", rotulo: "Descrição", classe: "min-w-40" },
+  { id: "categoria", rotulo: "Categoria", classe: "" },
+  { id: "conta", rotulo: "Conta", classe: "" },
+  { id: "valor", rotulo: "Valor", classe: "text-right" },
+] as const;
+
+type Coluna = (typeof COLUNAS)[number]["id"];
+const COMPARADOR = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
+
 export function TabelaLancamentos({ lancamentos, contas, categorias, faturas, aoEditar }: Props) {
+  const [ordem, setOrdem] = useState<{ coluna: Coluna; crescente: boolean }>({ coluna: "data", crescente: false });
+  const [pagina, setPagina] = useState(1);
+  const [porPagina, setPorPagina] = useState(25);
+
+  const linhas = lancamentos.map((lancamento) => ({
+    lancamento,
+    data: lancamento.dataCompra,
+    descricao: lancamento.descricao,
+    categoria: lancamento.tipo === "transferencia" ? "—" : nomeDe(categorias, lancamento.categoryId),
+    conta: nomeDaConta(lancamento, contas),
+    valor: lancamento.tipo === "gasto" ? -lancamento.valorCentavos : lancamento.valorCentavos,
+  }));
+  linhas.sort((a, b) => {
+    const { coluna, crescente } = ordem;
+    const diferenca = coluna === "valor" ? a.valor - b.valor : COMPARADOR.compare(a[coluna], b[coluna]);
+    return crescente ? diferenca : -diferenca;
+  });
+
+  const totalPaginas = Math.ceil(linhas.length / porPagina);
+  const atual = Math.min(pagina, totalPaginas);
+  if (pagina !== atual) setPagina(atual);
+  const inicio = (atual - 1) * porPagina;
+  const fim = Math.min(inicio + porPagina, linhas.length);
+
+  function ordenar(coluna: Coluna) {
+    setOrdem((anterior) => ({ coluna, crescente: coluna === anterior.coluna ? !anterior.crescente : true }));
+    setPagina(1);
+  }
+
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead className="w-28">Data</TableHead>
-          <TableHead>Descrição</TableHead>
-          <TableHead className="hidden md:table-cell">Categoria</TableHead>
-          <TableHead className="hidden md:table-cell">Conta</TableHead>
-          <TableHead className="text-right">Valor</TableHead>
-          <TableHead className="text-right">
-            <span className="sr-only">Ações</span>
-          </TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {lancamentos.map((lancamento) => {
-          const cancelado = lancamento.status === "cancelada";
-          const categoria = nomeDe(categorias, lancamento.categoryId);
-          const conta = nomeDaConta(lancamento, contas);
-          return (
-            <TableRow key={lancamento.id} className={cn(cancelado && "text-muted-foreground")}>
-              <TableCell className="valor text-left">{formatarData(lancamento.dataCompra)}</TableCell>
-              <TableCell className="whitespace-normal">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className={cn("font-medium", cancelado && "line-through")}>{lancamento.descricao}</span>
-                  {lancamento.status !== "confirmada" && <Status status={lancamento.status} />}
-                  {lancamento.recurrenceId && <Badge variant="outline">Recorrente</Badge>}
-                </div>
-                <p className="text-xs text-muted-foreground md:hidden">
-                  {lancamento.tipo === "transferencia" ? conta : `${categoria} · ${conta}`}
-                </p>
-              </TableCell>
-              <TableCell className="hidden md:table-cell">{lancamento.tipo === "transferencia" ? "—" : categoria}</TableCell>
-              <TableCell className="hidden md:table-cell">{conta}</TableCell>
-              <TableCell className="text-right">
-                <ValorLancamento centavos={lancamento.valorCentavos} tipo={lancamento.tipo} className={cn(cancelado && "line-through opacity-70")} />
-              </TableCell>
-              <TableCell className="text-right">
-                <Acoes lancamento={lancamento} fatura={faturas.find((f) => f.id === lancamento.invoiceId)} aoEditar={aoEditar} />
-              </TableCell>
-            </TableRow>
-          );
-        })}
-      </TableBody>
-    </Table>
+    <>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            {COLUNAS.map(({ id, rotulo, classe }) => {
+              const ativa = ordem.coluna === id;
+              const Icone = ativa ? ordem.crescente ? ArrowUpIcon : ArrowDownIcon : ArrowDownUpIcon;
+              return (
+                <TableHead key={id} scope="col" className={classe} aria-sort={ativa ? ordem.crescente ? "ascending" : "descending" : undefined}>
+                  <Button variant="ghost" size="sm" onClick={() => ordenar(id)} className={cn("-mx-1.5 px-1.5", ativa && "text-primary")}>
+                    {rotulo}
+                    <Icone className={cn(!ativa && "text-muted-foreground")} aria-hidden="true" />
+                  </Button>
+                </TableHead>
+              );
+            })}
+            <TableHead scope="col" className="text-right"><span className="sr-only">Ações</span></TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {linhas.slice(inicio, fim).map(({ lancamento, categoria, conta }) => {
+            const cancelado = lancamento.status === "cancelada";
+            return (
+              <TableRow key={lancamento.id} className={cn(cancelado && "text-muted-foreground")}>
+                <TableCell className="valor text-left">{formatarData(lancamento.dataCompra)}</TableCell>
+                <TableCell className="whitespace-normal">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className={cn("font-medium", cancelado && "line-through")}>{lancamento.descricao}</span>
+                    {lancamento.status !== "confirmada" && <Status status={lancamento.status} />}
+                    {lancamento.recurrenceId && <Badge variant="outline">Recorrente</Badge>}
+                  </div>
+                </TableCell>
+                <TableCell>{categoria}</TableCell>
+                <TableCell>{conta}</TableCell>
+                <TableCell className="text-right">
+                  <ValorLancamento centavos={lancamento.valorCentavos} tipo={lancamento.tipo} className={cn(cancelado && "line-through opacity-70")} />
+                </TableCell>
+                <TableCell className="text-right">
+                  <Acoes lancamento={lancamento} fatura={faturas.find((f) => f.id === lancamento.invoiceId)} aoEditar={aoEditar} />
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-sm">
+        <p className="text-muted-foreground" role="status">{inicio + 1}–{fim} de {linhas.length} lançamentos</p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <label className="flex items-center gap-2">
+            Por página
+            <NativeSelect value={porPagina} onChange={(evento) => { setPorPagina(Number(evento.target.value)); setPagina(1); }}>
+              {[10, 25, 50].map((quantidade) => <option key={quantidade} value={quantidade}>{quantidade}</option>)}
+            </NativeSelect>
+          </label>
+          <nav aria-label="Paginação de lançamentos" className="flex items-center gap-2">
+            <Button variant="outline" size="icon-sm" aria-label="Página anterior" disabled={atual <= 1} onClick={() => setPagina(atual - 1)}>
+              <ChevronLeftIcon aria-hidden="true" />
+            </Button>
+            <span className="tabular-nums">{atual} / {totalPaginas}</span>
+            <Button variant="outline" size="icon-sm" aria-label="Próxima página" disabled={atual >= totalPaginas} onClick={() => setPagina(atual + 1)}>
+              <ChevronRightIcon aria-hidden="true" />
+            </Button>
+          </nav>
+        </div>
+      </div>
+    </>
   );
 }

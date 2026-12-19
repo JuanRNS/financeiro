@@ -24,7 +24,6 @@ export function Faturas() {
   return (
     <>
       <Cabecalho titulo="Faturas" descricao="Faturas dos cartões, da mais recente para a mais antiga.">
-        <Button variant="outline" asChild><Link href="/faturas/pluggy">Faturas da Pluggy</Link></Button>
       </Cabecalho>
       <div className="max-w-xs">
         <CampoSelecao

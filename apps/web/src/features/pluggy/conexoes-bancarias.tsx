@@ -1,10 +1,9 @@
 "use client";
 
 import { conexaoPluggySchema, MEU_PLUGGY_CONNECTOR_ID } from "@financeiro/shared";
-import type { ConexaoPluggy, ConexaoPluggyDados, ConexoesPluggy, TokenPluggy } from "@financeiro/shared";
+import type { ConexaoPluggy, ConexaoPluggyDados, ConexoesPluggy, SincronizacaoCredito, TokenPluggy } from "@financeiro/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftIcon, LinkIcon, RefreshCwIcon } from "lucide-react";
-import Link from "next/link";
+import { LinkIcon, RefreshCwIcon } from "lucide-react";
 import type { PluggyConnect } from "pluggy-connect-sdk";
 import { useEffect, useRef, useState } from "react";
 import { Cabecalho } from "@/components/cabecalho";
@@ -13,7 +12,7 @@ import { DialogoFormulario } from "@/components/dialogo-formulario";
 import { AlertaErro, Consulta, Vazio } from "@/components/estados";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { useAcao } from "@/lib/consultas";
@@ -71,6 +70,7 @@ function CadastroPorId({ fechar, aoSalvar }: { fechar: () => void; aoSalvar: (co
 export function ConexoesBancarias() {
   const queryClient = useQueryClient();
   const consulta = useQuery({ queryKey: CONSULTA, queryFn: () => api.obter<ConexoesPluggy>("pluggy/conexoes") });
+  const sincronizar = useAcao(() => api.criar<SincronizacaoCredito>("loans/pluggy/sync"));
   const widget = useRef<PluggyConnect | null>(null);
   const montado = useRef(false);
   const [abrindo, setAbrindo] = useState(false);
@@ -166,11 +166,6 @@ export function ConexoesBancarias() {
 
   return (
     <>
-      <div>
-        <Button variant="ghost" size="sm" asChild>
-          <Link href="/contas"><ArrowLeftIcon aria-hidden="true" /> Contas e cartões</Link>
-        </Button>
-      </div>
       <Cabecalho titulo="Conexões bancárias" descricao="Vincule ao Financeiro as contas autorizadas no Meu Pluggy.">
         <Button variant="ghost" asChild>
           <a href="https://meu.pluggy.ai/" target="_blank" rel="noreferrer">Autorizar banco no Meu Pluggy</a>
@@ -189,10 +184,13 @@ export function ConexoesBancarias() {
         </div>
       )}
       {mensagem && <p role="status" className="text-sm text-muted-foreground">{mensagem}</p>}
+      {consulta.data?.configurada === false && (
+        <p role="status" className="rounded-lg border bg-muted/50 p-3 text-sm text-muted-foreground">
+          Configure as credenciais da Pluggy no servidor para conectar bancos e atualizar a situação dos vínculos.
+        </p>
+      )}
       <Consulta consulta={consulta}>
-        {({ configurada, conexoes }) => !configurada ? (
-          <Vazio>Configure as credenciais da Pluggy no servidor para conectar bancos.</Vazio>
-        ) : conexoes.length === 0 ? (
+        {({ configurada, conexoes }) => conexoes.length === 0 ? (
           <Vazio>Nenhum banco conectado.</Vazio>
         ) : (
           <Card className="py-0">
@@ -204,7 +202,7 @@ export function ConexoesBancarias() {
                     <TableHead>Situação</TableHead>
                     <TableHead>Consentimento até</TableHead>
                     <TableHead className="text-right">
-                      <Button variant="ghost" size="sm" disabled={consulta.isFetching} onClick={() => void consulta.refetch()}>
+                      <Button variant="ghost" size="sm" disabled={!configurada || consulta.isFetching} onClick={() => void consulta.refetch()}>
                         <RefreshCwIcon aria-hidden="true" /> Atualizar
                       </Button>
                     </TableHead>
@@ -230,6 +228,27 @@ export function ConexoesBancarias() {
           </Card>
         )}
       </Consulta>
+      <Card>
+        <CardHeader>
+          <CardTitle>Sincronização de crédito</CardTitle>
+          <CardDescription>Importe cartões, empréstimos e financiamentos dos bancos conectados.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3">
+          <div>
+            <Button variant="outline" disabled={sincronizar.isPending || !consulta.data?.configurada || !consulta.data.conexoes.length} onClick={() => sincronizar.mutate()}>
+              <RefreshCwIcon aria-hidden="true" />
+              {sincronizar.isPending ? "Sincronizando…" : "Sincronizar cartões e contratos"}
+            </Button>
+          </div>
+          <AlertaErro erro={sincronizar.error} />
+          {sincronizar.isSuccess && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Cartões sincronizados: {sincronizar.data.cartoes}. Contratos sincronizados: {sincronizar.data.contratos}.
+              {(sincronizar.data.conexoesIgnoradas ?? 0) > 0 ? ` Conexões ignoradas: ${sincronizar.data.conexoesIgnoradas}.` : null}
+            </p>
+          )}
+        </CardContent>
+      </Card>
       {cadastrando && <CadastroPorId fechar={() => setCadastrando(false)} aoSalvar={mostrarSalvo} />}
     </>
   );

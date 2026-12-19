@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { chaves } from "@/lib/consultas";
 import { FaturasAbertas } from "./faturas-abertas";
 import { GastosPorCategoria } from "./gastos-por-categoria";
+import { FluxoDoMes } from "./fluxo-do-mes";
 import { Totais } from "./totais";
 
 export function Painel() {
@@ -17,18 +18,19 @@ export function Painel() {
 
   return (
     <>
-      <Cabecalho titulo="Painel do mês" descricao="Totais por competência, sem cancelados e sem transferências.">
+      <Cabecalho titulo="Painel do mês" descricao="Receitas, gastos e compromissos por mês de competência.">
         <SeletorMes mes={mes} aoMudar={mudarMes} />
       </Cabecalho>
       <Consulta consulta={consulta}>
         {(painel) => (
-          <>
+          <div key={painel.mes} className="grid min-w-0 gap-6 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-500">
             <Totais painel={painel} />
-            <div className="grid gap-6 lg:grid-cols-5">
-              <GastosPorCategoria itens={painel.gastosPorCategoria} className="lg:col-span-3" />
-              <FaturasAbertas faturas={painel.faturasAbertas} className="lg:col-span-2" />
+            <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+              <FluxoDoMes painel={painel} />
+              <GastosPorCategoria itens={painel.gastosPorCategoria} />
             </div>
-          </>
+            <FaturasAbertas faturas={painel.faturasAbertas} />
+          </div>
         )}
       </Consulta>
     </>

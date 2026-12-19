@@ -56,6 +56,7 @@ services:
       API_STATIC_KEY: ${API_STATIC_KEY:?defina API_STATIC_KEY no .env}
       API_URL: http://api:3001
       WEB_HOSTS_PERMITIDOS: financeiro.juanrnsdev.com.br,127.0.0.1:3200,localhost:3200
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-}
     depends_on:
       api:
         condition: service_healthy

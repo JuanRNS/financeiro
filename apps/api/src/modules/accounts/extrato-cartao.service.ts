@@ -16,7 +16,7 @@ export class ExtratoCartaoService {
   async consultar(id: string): Promise<ExtratoCartao> {
     const userId = await usuarioAtualId(this.prisma);
     const conta = await this.prisma.account.findFirst({
-      where: { id, userId, creditCard: { limite: null } },
+      where: { id, userId, creditCard: { pluggyId: { not: null } } },
       select: { nome: true, creditCard: { select: { pluggyId: true } } },
     });
     const pluggyId = conta?.creditCard?.pluggyId;

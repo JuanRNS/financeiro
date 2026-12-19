@@ -33,7 +33,7 @@ export function paraContaResposta(conta: ContaComCartao, saldoCentavos: number |
     const { diaFechamento, diaVencimento, limite } = conta.creditCard;
     resposta.cartao = {
       diaFechamento, diaVencimento, limiteCentavos: limite,
-      ...(limite === null && conta.creditCard.pluggyId && { extratoPluggy: true }),
+      ...(conta.creditCard.pluggyId && { extratoPluggy: true }),
     };
   }
   if (saldoCentavos !== undefined) resposta.saldoCentavos = saldoCentavos;

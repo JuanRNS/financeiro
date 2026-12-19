@@ -3,15 +3,17 @@
 import { cn } from "cn";
 import {
   ArrowLeftRightIcon,
-  CableIcon,  CalendarSyncIcon,
+  CalendarSyncIcon,
   CreditCardIcon,
+  CableIcon,
   EllipsisIcon,
   HandCoinsIcon,
   LandmarkIcon,
   LayoutDashboardIcon,
   LogOutIcon,
-  PlugIcon,
   ReceiptTextIcon,
+  ShoppingBagIcon,
+  PlugIcon,
   TagsIcon,
   WalletIcon,
 } from "lucide-react";
@@ -31,6 +33,7 @@ const ITENS = [
   { href: "/lancamentos", rotulo: "Lançamentos", Icone: ArrowLeftRightIcon },
   { href: "/receitas", rotulo: "Receitas", Icone: HandCoinsIcon },
   { href: "/faturas", rotulo: "Faturas", Icone: ReceiptTextIcon },
+  { href: "/compras", rotulo: "Compras", Icone: ShoppingBagIcon },
   { href: "/parcelamentos", rotulo: "Parcelamentos", Icone: CreditCardIcon },
   { href: "/emprestimos", rotulo: "Empréstimos", Icone: LandmarkIcon },
   { href: "/recorrencias", rotulo: "Recorrências", Icone: CalendarSyncIcon },

@@ -65,6 +65,7 @@ services:
       API_STATIC_KEY: ${API_STATIC_KEY}
       API_URL: http://api:3001
       WEB_HOSTS_PERMITIDOS: ${WEB_HOSTS_PERMITIDOS:-}
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-}
     depends_on:
       api:
         condition: service_healthy

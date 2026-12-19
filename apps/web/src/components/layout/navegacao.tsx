@@ -3,6 +3,7 @@
 import { cn } from "cn";
 import {
   ArrowLeftRightIcon,
+  CableIcon,
   CalendarSyncIcon,
   CreditCardIcon,
   EllipsisIcon,
@@ -10,6 +11,7 @@ import {
   LandmarkIcon,
   LayoutDashboardIcon,
   LogOutIcon,
+  PlugIcon,
   ReceiptTextIcon,
   TagsIcon,
   WalletIcon,
@@ -35,6 +37,8 @@ const ITENS = [
   { href: "/recorrencias", rotulo: "Recorrências", Icone: CalendarSyncIcon },
   { href: "/contas", rotulo: "Contas", Icone: WalletIcon },
   { href: "/categorias", rotulo: "Categorias", Icone: TagsIcon },
+  { href: "/pluggy", rotulo: "Pluggy", Icone: PlugIcon },
+  { href: "/mcp", rotulo: "MCP", Icone: CableIcon },
 ] as const;
 
 function ativo(caminho: string, href: string): boolean {
@@ -44,8 +48,8 @@ function ativo(caminho: string, href: string): boolean {
 export function BarraLateral() {
   const caminho = usePathname();
   return (
-    <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r bg-card md:flex">
-      <div className="flex h-16 items-center gap-2 px-5">
+    <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col overflow-y-auto border-r bg-card md:flex">
+      <div className="flex h-16 shrink-0 items-center gap-2 px-5">
         <span className="grid size-8 place-items-center rounded-lg bg-primary text-sm font-bold text-primary-foreground" aria-hidden="true">
           F
         </span>
@@ -118,7 +122,7 @@ export function BarraInferior() {
                 evento.preventDefault();
                 primeiroLink.current?.focus();
               }}
-              className="top-auto bottom-0 max-w-full translate-y-0 rounded-b-none pb-[calc(1rem+env(safe-area-inset-bottom))] sm:max-w-full">
+              className="top-auto bottom-0 max-h-dvh max-w-full overflow-y-auto translate-y-0 rounded-b-none pb-[calc(1rem+env(safe-area-inset-bottom))] sm:max-w-full">
               <DialogTitle>Mais seções</DialogTitle>
               <DialogDescription className="sr-only">Outras telas do Financeiro.</DialogDescription>
               <ul className="grid gap-1">

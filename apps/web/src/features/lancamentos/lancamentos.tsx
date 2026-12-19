@@ -88,6 +88,7 @@ export function Lancamentos() {
         <Card className="py-0">
           <CardContent className="px-0">
             <TabelaLancamentos
+              key={JSON.stringify([mes, contaId, tipo, ocultarCancelados])}
               lancamentos={visiveis}
               contas={contas.data}
               categorias={categorias.data}

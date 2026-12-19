@@ -1,8 +1,5 @@
-import type { Metadata } from "next";
-import { FaturasPluggy } from "@/features/faturas/faturas-pluggy";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Faturas da Pluggy" };
-
-export default function PaginaFaturasPluggy() {
-  return <FaturasPluggy />;
+export default function Pagina() {
+  redirect("/pluggy/faturas");
 }

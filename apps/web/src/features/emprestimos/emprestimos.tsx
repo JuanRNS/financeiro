@@ -1,19 +1,18 @@
 "use client";
 
-import type { ContratoCredito, SincronizacaoCredito } from "@financeiro/shared";
+import type { ContratoCredito } from "@financeiro/shared";
 import { useQuery } from "@tanstack/react-query";
-import { PlusIcon, RefreshCwIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { Cabecalho } from "@/components/cabecalho";
 import { CampoSelecao } from "@/components/campos";
-import { AlertaErro, Consulta, Vazio } from "@/components/estados";
+import { Consulta, Vazio } from "@/components/estados";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dinheiro } from "@/components/valor";
 import { api } from "@/lib/api";
-import { useAcao } from "@/lib/consultas";
 import { formatarData } from "@/lib/formatos";
 import { FormularioContrato, ROTULOS_CONTRATOS } from "./formulario-contrato";
 
@@ -23,7 +22,6 @@ function Valor({ centavos }: { centavos: number | null }) {
 
 export function Emprestimos() {
   const consulta = useQuery({ queryKey: ["contratos-credito"], queryFn: () => api.obter<ContratoCredito[]>("loans") });
-  const sincronizar = useAcao(() => api.criar<SincronizacaoCredito>("loans/pluggy/sync"));
   const [formulario, setFormulario] = useState<{ alvo: ContratoCredito | null } | null>(null);
   const [soEmAberto, setSoEmAberto] = useState(true);
   const contratosVisiveis = soEmAberto
@@ -34,21 +32,8 @@ export function Emprestimos() {
   return (
     <>
       <Cabecalho titulo="Empréstimos e financiamentos">
-        <Button variant="outline" disabled={sincronizar.isPending} onClick={() => sincronizar.mutate()}>
-          <RefreshCwIcon aria-hidden="true" />
-          {sincronizar.isPending ? "Sincronizando…" : "Sincronizar Pluggy"}
-        </Button>
         <Button onClick={() => setFormulario({ alvo: null })}><PlusIcon aria-hidden="true" /> Novo contrato</Button>
       </Cabecalho>
-      <AlertaErro erro={sincronizar.error} />
-      {sincronizar.data && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Cartões sincronizados: {sincronizar.data.cartoes}. Contratos sincronizados: {sincronizar.data.contratos}.
-          {sincronizar.data.conexoesIgnoradas
-            ? ` Conexões que não entraram na sincronização: ${sincronizar.data.conexoesIgnoradas}.`
-            : null}
-        </p>
-      )}
       <div className="max-w-52">
         <CampoSelecao
           id="contratos-status"

@@ -67,7 +67,6 @@ export function Contas() {
   return (
     <>
       <Cabecalho titulo="Contas e cartões" descricao="Contas não são excluídas: desative as que não usa mais.">
-        <Button variant="outline" asChild><Link href="/contas/conexoes">Conexões bancárias</Link></Button>
         <Button onClick={() => setFormulario({ alvo: null })}>
           <PlusIcon aria-hidden="true" />
           Nova conta

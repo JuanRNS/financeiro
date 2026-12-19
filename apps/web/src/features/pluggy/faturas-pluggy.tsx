@@ -2,8 +2,7 @@
 
 import type { ConsultaFaturasPluggy, FaturasPluggy as DadosFaturas } from "@financeiro/shared";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeftIcon, RefreshCwIcon } from "lucide-react";
-import Link from "next/link";
+import { RefreshCwIcon } from "lucide-react";
 import { Cabecalho } from "@/components/cabecalho";
 import { AlertaErro, Consulta, Vazio } from "@/components/estados";
 import { Button } from "@/components/ui/button";
@@ -23,11 +22,6 @@ export function FaturasPluggy() {
   const atualizar = useAcao(() => api.criar<ConsultaFaturasPluggy>("pluggy/faturas/consultar"));
   return (
     <>
-      <div>
-        <Button variant="ghost" size="sm" asChild>
-          <Link href="/faturas"><ArrowLeftIcon aria-hidden="true" /> Faturas</Link>
-        </Button>
-      </div>
       <Cabecalho titulo="Faturas da Pluggy" descricao="Consultas às 08h, 10h, 12h, 14h, 16h e 18h, no horário de Fortaleza.">
         <Button variant="outline" disabled={atualizar.isPending || !consulta.data?.cartoes.length} onClick={() => atualizar.mutate()}>
           <RefreshCwIcon aria-hidden="true" /> {atualizar.isPending ? "Consultando…" : "Consultar agora"}

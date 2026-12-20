@@ -1,7 +1,6 @@
 "use client";
 
-import type { ConsultaFaturasPluggy, FaturasPluggy as DadosFaturas } from "@financeiro/shared";
-import { useQuery } from "@tanstack/react-query";
+import type { ConsultaFaturasPluggy } from "@financeiro/shared";
 import { ChevronDownIcon, RefreshCwIcon } from "lucide-react";
 import { Cabecalho } from "@/components/cabecalho";
 import { AlertaErro, Consulta, Vazio } from "@/components/estados";
@@ -10,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dinheiro } from "@/components/valor";
 import { api } from "@/lib/api";
-import { useAcao } from "@/lib/consultas";
+import { useAcao, useFaturasPluggy } from "@/lib/consultas";
 import { formatarData } from "@/lib/formatos";
 
 const DATA_HORA = new Intl.DateTimeFormat("pt-BR", {
@@ -18,7 +17,7 @@ const DATA_HORA = new Intl.DateTimeFormat("pt-BR", {
 });
 
 export function FaturasPluggy() {
-  const consulta = useQuery({ queryKey: ["pluggy", "faturas"], queryFn: () => api.obter<DadosFaturas>("pluggy/faturas") });
+  const consulta = useFaturasPluggy();
   const atualizar = useAcao(() => api.criar<ConsultaFaturasPluggy>("pluggy/faturas/consultar"));
   return (
     <>

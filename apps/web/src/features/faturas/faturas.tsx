@@ -1,25 +1,36 @@
 "use client";
 
+import type { ConsultaFaturasPluggy } from "@financeiro/shared";
+import { RefreshCwIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Cabecalho } from "@/components/cabecalho";
 import { CampoSelecao } from "@/components/campos";
 import { AlertaErro, Carregando, Vazio } from "@/components/estados";
 import { Status } from "@/components/status";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dinheiro } from "@/components/valor";
-import { nomeDe, useContas, useFaturas } from "@/lib/consultas";
+import { api } from "@/lib/api";
+import { nomeDe, useAcao, useContas, useFaturas, useFaturasPluggy } from "@/lib/consultas";
 import { formatarData, nomeDoMes } from "@/lib/formatos";
+import { faturasDaLista } from "./faturas-da-lista";
 
 export function Faturas() {
   const [cartaoId, setCartaoId] = useState("");
   const contas = useContas();
-  const consulta = useFaturas();
+  const internas = useFaturas();
+  const importadas = useFaturasPluggy();
+  const atualizar = useAcao(() => api.criar<ConsultaFaturasPluggy>("pluggy/faturas/consultar"));
 
   const cartoes = (contas.data ?? []).filter((c) => c.tipo === "cartao");
-  const faturas = (consulta.data ?? []).filter((f) => cartaoId === "" || f.accountId === cartaoId);
+  const cartoesImportados = importadas.data?.cartoes ?? [];
+  const faturas = faturasDaLista(internas.data ?? [], cartoesImportados)
+    .filter((fatura) => !cartaoId || fatura.contaId === cartaoId);
+  const carregando = contas.isPending || internas.isPending || importadas.isPending;
+  const erro = contas.error ?? internas.error ?? importadas.error;
 
   return (
     <>
@@ -32,12 +43,21 @@ export function Faturas() {
           vazio="Todos os cartões"
           opcoes={cartoes.map((c) => ({ valor: c.id, rotulo: c.nome }))}
         />
+        {cartoesImportados.length > 0 && (
+          <Button variant="outline" disabled={atualizar.isPending} onClick={() => atualizar.mutate()}>
+            <RefreshCwIcon aria-hidden="true" /> {atualizar.isPending ? "Consultando…" : "Consultar faturas na Pluggy"}
+          </Button>
+        )}
       </Cabecalho>
-      <AlertaErro erro={consulta.error ?? contas.error} />
-      {!consulta.data || !contas.data ? (
-        !consulta.error && <Carregando />
-      ) : faturas.length === 0 ? (
-        <Vazio>Nenhuma fatura ainda. Elas surgem com o primeiro gasto no cartão.</Vazio>
+      <AlertaErro erro={erro ?? atualizar.error} />
+      {atualizar.data && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Faturas retornadas pela Pluggy: {atualizar.data.faturas}.
+          {atualizar.data.falhas > 0 && ` Cartões com falha na consulta: ${atualizar.data.falhas}.`}
+        </p>
+      )}
+      {faturas.length === 0 ? (
+        carregando ? <Carregando /> : !erro && <Vazio>Nenhuma fatura registrada para esta seleção.</Vazio>
       ) : (
         <Card className="py-0">
           <CardContent className="px-0">
@@ -47,31 +67,50 @@ export function Faturas() {
                   <TableHead>Fatura</TableHead>
                   <TableHead>Fechamento</TableHead>
                   <TableHead>Vencimento</TableHead>
-                  <TableHead>Status</TableHead>
+                  <TableHead>Situação</TableHead>
                   <TableHead className="text-right">Total</TableHead>
                   <TableHead className="text-right"><span className="sr-only">Ações</span></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {faturas.map((fatura) => (
-                  <TableRow key={fatura.id}>
-                    <TableCell data-label="Fatura">
-                      <div className="min-w-0 text-right wrap-anywhere md:text-left">
-                        <span className="font-medium">{nomeDe(contas.data, fatura.accountId)}</span>
-                        <span className="block text-xs text-muted-foreground">{nomeDoMes(fatura.mesReferencia)}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell data-label="Fechamento" className="valor text-left">{formatarData(fatura.dataFechamento)}</TableCell>
-                    <TableCell data-label="Vencimento" className="valor text-left">{formatarData(fatura.dataVencimento)}</TableCell>
-                    <TableCell data-label="Status"><Status status={fatura.status} /></TableCell>
-                    <TableCell data-label="Total" className="text-right"><Dinheiro centavos={fatura.totalCentavos} className="font-medium" /></TableCell>
-                    <TableCell data-label="Ações" className="text-right">
-                      <Button variant="ghost" size="sm" asChild>
-                        <Link href={`/faturas/${fatura.id}`}>{fatura.status === "paga" ? "Ver" : "Ver e pagar"}</Link>
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {faturas.map((fatura) => {
+                  const { interna, banco } = fatura;
+                  return (
+                    <TableRow key={fatura.chave}>
+                      <TableCell data-label="Fatura">
+                        <div className="min-w-0 text-right wrap-anywhere md:text-left">
+                          <span className="font-medium">{cartoesImportados.find(({ id }) => id === fatura.contaId)?.nome ?? nomeDe(contas.data, fatura.contaId)}</span>
+                          <span className="block text-xs text-muted-foreground">{nomeDoMes(fatura.mesReferencia)}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell data-label="Fechamento" className="valor text-left">{fatura.fechamento ? formatarData(fatura.fechamento) : "Indisponível"}</TableCell>
+                      <TableCell data-label="Vencimento" className="valor text-left">{formatarData(fatura.vencimento)}</TableCell>
+                      <TableCell data-label="Situação">
+                        {interna ? <Status status={interna.status} /> : <Badge variant="outline">Importada</Badge>}
+                      </TableCell>
+                      <TableCell data-label="Total" className="text-right">
+                        <div className="grid justify-items-end gap-1">
+                          <Dinheiro centavos={fatura.totalCentavos} className="font-medium" />
+                          {banco && <span className="text-xs text-muted-foreground">Informado pelo banco</span>}
+                          {interna && banco && interna.totalCentavos !== banco.totalCentavos && (
+                            <span className="text-xs text-muted-foreground">No Financeiro <Dinheiro centavos={interna.totalCentavos} /></span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell data-label="Ações" className="text-right">
+                        <Button variant="ghost" size="sm" asChild>
+                          {interna ? (
+                            <Link href={`/faturas/${interna.id}`}>
+                              {banco ? "Ver lançamentos" : interna.status === "paga" ? "Ver" : "Ver e pagar"}
+                            </Link>
+                          ) : (
+                            <Link href={`/contas/${fatura.contaId}/extrato`}>Ver extrato</Link>
+                          )}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </CardContent>

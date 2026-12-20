@@ -22,6 +22,18 @@ import type { ErrosDeCampo } from "@/lib/validacao";
 
 const CONSULTA = ["pluggy", "conexoes"] as const;
 
+function resumoConexoesIgnoradas(dados: SincronizacaoCredito): string | null {
+  if (!dados.conexoesIgnoradas) return null;
+  const motivos = dados.motivosConexoesIgnoradas;
+  if (!motivos) return `Conexões ignoradas: ${dados.conexoesIgnoradas}.`;
+  const detalhes = [
+    motivos.repetidas > 0 && `${motivos.repetidas} da mesma instituição`,
+    motivos.semContas > 0 && `${motivos.semContas} sem contas disponíveis`,
+    motivos.semInstituicao > 0 && `${motivos.semInstituicao} sem instituição identificada`,
+  ].filter(Boolean);
+  return `Conexões ignoradas: ${dados.conexoesIgnoradas} (${detalhes.join(", ")}).`;
+}
+
 const ESTADO_CONEXAO: Record<string, string> = {
   UPDATED: "Conectado",
   UPDATING: "Atualizando",
@@ -244,7 +256,7 @@ export function ConexoesBancarias() {
           {sincronizar.isSuccess && (
             <p role="status" className="text-sm text-muted-foreground">
               Cartões sincronizados: {sincronizar.data.cartoes}. Contratos sincronizados: {sincronizar.data.contratos}.
-              {(sincronizar.data.conexoesIgnoradas ?? 0) > 0 ? ` Conexões ignoradas: ${sincronizar.data.conexoesIgnoradas}.` : null}
+              {" "}{resumoConexoesIgnoradas(sincronizar.data)}
             </p>
           )}
         </CardContent>

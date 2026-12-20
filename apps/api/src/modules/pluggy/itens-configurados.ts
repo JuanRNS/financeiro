@@ -5,6 +5,7 @@ const INSTITUICOES = [
   { nome: "Bradesco", padrao: /bradesco/i },
   { nome: "Mercado Pago", padrao: /mercado\s*pago/i },
   { nome: "Banco do Brasil", padrao: /banco\s+do\s+brasil/i },
+  { nome: "Banco PAN", padrao: /\b(?:banco\s*)?pan\b/i },
 ];
 
 export function identificarInstituicao(contas: PluggyConta[]): string | undefined {

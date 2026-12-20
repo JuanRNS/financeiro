@@ -114,14 +114,22 @@ export class SincronizacaoCreditoService {
     const contratos = new Map<string, ReturnType<typeof dadosDoContrato>>();
 
     const instituicoesSincronizadas = new Set<string>();
-    let conexoesIgnoradas = 0;
+    const motivosConexoesIgnoradas = { semContas: 0, semInstituicao: 0, repetidas: 0 };
     try {
       for (const [itemId, apelido] of itens) {
         const contas = await pluggy.contas(itemId);
+        if (!contas.length) {
+          motivosConexoesIgnoradas.semContas++;
+          continue;
+        }
         const instituicao = identificarInstituicao(contas) ?? apelido;
-        const chaveInstituicao = instituicao?.toLocaleLowerCase("pt-BR");
-        if (!contas.length || !instituicao || !chaveInstituicao || instituicoesSincronizadas.has(chaveInstituicao)) {
-          conexoesIgnoradas++;
+        if (!instituicao) {
+          motivosConexoesIgnoradas.semInstituicao++;
+          continue;
+        }
+        const chaveInstituicao = instituicao.toLocaleLowerCase("pt-BR");
+        if (instituicoesSincronizadas.has(chaveInstituicao)) {
+          motivosConexoesIgnoradas.repetidas++;
           continue;
         }
         instituicoesSincronizadas.add(chaveInstituicao);
@@ -155,6 +163,12 @@ export class SincronizacaoCreditoService {
       }
     });
 
-    return { cartoes: cartoes.length, contratos: contratos.size, conexoesIgnoradas };
+    const { semContas, semInstituicao, repetidas } = motivosConexoesIgnoradas;
+    return {
+      cartoes: cartoes.length,
+      contratos: contratos.size,
+      conexoesIgnoradas: semContas + semInstituicao + repetidas,
+      motivosConexoesIgnoradas,
+    };
   }
 }

@@ -1,13 +1,14 @@
 "use client";
 
 import { conexaoPluggySchema, MEU_PLUGGY_CONNECTOR_ID } from "@financeiro/shared";
-import type { ConexaoPluggy, ConexaoPluggyDados, ConexoesPluggy, SincronizacaoCredito, TokenPluggy } from "@financeiro/shared";
+import type { ConexaoPluggy, ConexaoPluggyDados, ConexoesPluggy, EstadoConexaoPluggy, SincronizacaoCredito, TokenPluggy } from "@financeiro/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LinkIcon, RefreshCwIcon } from "lucide-react";
 import type { PluggyConnect } from "pluggy-connect-sdk";
 import { useEffect, useRef, useState } from "react";
 import { Cabecalho } from "@/components/cabecalho";
 import { CampoTexto } from "@/components/campos";
+import { Confirmar } from "@/components/confirmar";
 import { DialogoFormulario } from "@/components/dialogo-formulario";
 import { AlertaErro, Consulta, Vazio } from "@/components/estados";
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +20,8 @@ import { useAcao } from "@/lib/consultas";
 import { formatarData } from "@/lib/formatos";
 import { errosPorCampo } from "@/lib/validacao";
 import type { ErrosDeCampo } from "@/lib/validacao";
+import { CONTAS_ENTRADAS, EntradasBancarias } from "./entradas-bancarias";
+import { PendenciasSincronizacao } from "./pendencias-sincronizacao";
 
 const CONSULTA = ["pluggy", "conexoes"] as const;
 
@@ -92,6 +95,7 @@ export function ConexoesBancarias() {
   const [pendente, setPendente] = useState<ConexaoPluggyDados | null>(null);
   const solicitacaoAtual = useRef<symbol | null>(null);
   const emConfirmacao = useRef(new Set<string>());
+  const sincronizacaoDisponivel = !!consulta.data?.configurada && consulta.data.conexoes.some((conexao) => conexao.ativa !== false);
 
   useEffect(() => {
     montado.current = true;
@@ -105,7 +109,19 @@ export function ConexoesBancarias() {
   }, []);
 
   function mostrarSalvo(conexao: ConexaoPluggy) {
-    setMensagem(conexao.status === "UPDATED" ? `${conexao.instituicao} registrado.` : "Conexão registrada. Acompanhe a situação na lista.");
+    if (conexao.ativa === false) {
+      setMensagem("Essa conexão está desativada. Use Reativar na lista para voltar a sincronizá-la.");
+    } else {
+      setMensagem(conexao.status === "UPDATED" ? `${conexao.instituicao} registrado.` : "Conexão registrada. Acompanhe a situação na lista.");
+    }
+  }
+
+  async function alternarEstado(conexao: ConexaoPluggy) {
+    const { ativa } = await api.atualizar<EstadoConexaoPluggy>(`pluggy/conexoes/${conexao.itemId}`, { ativa: conexao.ativa === false });
+    sincronizar.reset();
+    await queryClient.cancelQueries({ queryKey: CONTAS_ENTRADAS });
+    await queryClient.invalidateQueries({ queryKey: ["pluggy"] });
+    setMensagem(ativa ? `Conexão de ${conexao.instituicao} reativada.` : `Conexão de ${conexao.instituicao} desativada.`);
   }
 
   async function registrar(dados: ConexaoPluggyDados) {
@@ -115,7 +131,7 @@ export function ConexoesBancarias() {
     try {
       const conexao = await api.criar<ConexaoPluggy>("pluggy/conexoes", dados);
       setPendente((atual) => atual?.itemId === dados.itemId ? null : atual);
-      await queryClient.invalidateQueries({ queryKey: CONSULTA });
+      await queryClient.invalidateQueries({ queryKey: ["pluggy"] });
       if (montado.current) mostrarSalvo(conexao);
     } catch (falha) {
       if (montado.current) {
@@ -221,19 +237,41 @@ export function ConexoesBancarias() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {conexoes.map((conexao) => (
-                    <TableRow key={conexao.itemId}>
-                      <TableCell data-label="Instituição" className="font-medium">{conexao.instituicao}</TableCell>
-                      <TableCell data-label="Situação">
-                        <Badge variant={conexao.status === "UPDATED" ? "secondary" : "outline"}>
-                          {ESTADO_CONEXAO[conexao.status] ?? "Situação não identificada"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell data-label="Consentimento até" colSpan={2}>
-                        {conexao.consentimentoAte ? formatarData(conexao.consentimentoAte.slice(0, 10)) : "—"}
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {conexoes.map((conexao) => {
+                    const ativa = conexao.ativa !== false;
+                    const referencia = conexao.itemId.slice(-8);
+                    const acao = ativa ? "Desativar" : "Reativar";
+                    return (
+                      <TableRow key={conexao.itemId}>
+                        <TableCell data-label="Instituição">
+                          <div className="font-medium">{conexao.instituicao}</div>
+                          <div className="text-xs text-muted-foreground">
+                            Vínculo {referencia}{conexao.criadaEm && ` · ${formatarData(conexao.criadaEm.slice(0, 10))}`}
+                          </div>
+                        </TableCell>
+                        <TableCell data-label="Situação">
+                          <Badge variant={ativa && conexao.status === "UPDATED" ? "secondary" : "outline"}>
+                            {ativa ? (ESTADO_CONEXAO[conexao.status] ?? "Situação não identificada") : "Desativada"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell data-label="Consentimento até">
+                          {conexao.consentimentoAte ? formatarData(conexao.consentimentoAte.slice(0, 10)) : "—"}
+                        </TableCell>
+                        <TableCell data-label="Ações" className="text-right">
+                          <Confirmar
+                            gatilho={<Button variant="ghost" size="sm" aria-label={`${acao} ${conexao.instituicao}, vínculo ${referencia}`}>{acao}</Button>}
+                            titulo={`${acao} conexão?`}
+                            descricao={ativa
+                              ? `O Financeiro vai pausar as atualizações de ${conexao.instituicao} (vínculo ${referencia}) e manter o histórico já importado. A autorização bancária é gerenciada no Meu Pluggy.`
+                              : `O vínculo ${referencia} de ${conexao.instituicao} voltará a participar das sincronizações.`}
+                            rotuloConfirmar={`${acao} conexão`}
+                            variante={ativa ? "destructive" : "default"}
+                            aoConfirmar={() => alternarEstado(conexao)}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             </CardContent>
@@ -247,7 +285,7 @@ export function ConexoesBancarias() {
         </CardHeader>
         <CardContent className="grid gap-3">
           <div>
-            <Button variant="outline" disabled={sincronizar.isPending || !consulta.data?.configurada || !consulta.data.conexoes.length} onClick={() => sincronizar.mutate()}>
+            <Button variant="outline" disabled={sincronizar.isPending || !sincronizacaoDisponivel} onClick={() => sincronizar.mutate()}>
               <RefreshCwIcon aria-hidden="true" />
               {sincronizar.isPending ? "Sincronizando…" : "Sincronizar cartões e contratos"}
             </Button>
@@ -261,6 +299,8 @@ export function ConexoesBancarias() {
           )}
         </CardContent>
       </Card>
+      <EntradasBancarias disponivel={sincronizacaoDisponivel} />
+      <PendenciasSincronizacao />
       {cadastrando && <CadastroPorId fechar={() => setCadastrando(false)} aoSalvar={mostrarSalvo} />}
     </>
   );

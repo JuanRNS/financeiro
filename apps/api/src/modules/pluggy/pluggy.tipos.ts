@@ -23,6 +23,10 @@ export const pluggyContaSchema = z.object({
   }).nullish(),
 });
 
+const contraparteSchema = z.object({
+  documentNumber: z.union([z.string(), z.object({ value: z.string().nullish() })]).nullish(),
+});
+
 export const pluggyTransacaoSchema = z.object({
   id: z.string(),
   date: z.string(),
@@ -35,6 +39,11 @@ export const pluggyTransacaoSchema = z.object({
   type: z.string(),
   category: z.string().nullish(),
   operationType: z.string().nullish(),
+  paymentData: z.object({
+    payer: contraparteSchema.nullish(),
+    receiver: contraparteSchema.nullish(),
+    referenceNumber: z.string().nullish(),
+  }).nullish(),
   creditCardMetadata: z
     .object({
       installmentNumber: z.number().nullish(),
@@ -63,6 +72,11 @@ export const pluggyFaturaSchema = z.object({
   totalAmountCurrencyCode: z.string().nullish(),
   dueDate: z.string().nullish(),
   billClosingDate: z.string().nullish(),
+  payments: z.array(z.object({
+    valueType: z.string().nullish(),
+    currencyCode: z.string().nullish(),
+    paymentDate: z.string().nullish(),
+  })).nullish(),
 });
 
 export const pluggyContratoSchema = z.object({

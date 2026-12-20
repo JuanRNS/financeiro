@@ -1,0 +1,215 @@
+import { BadRequestException, Injectable, Logger } from "@nestjs/common";
+import { Cron } from "@nestjs/schedule";
+import { mesDe } from "@financeiro/shared";
+import { z } from "zod";
+import type { Prisma } from "../../generated/prisma/client";
+import { usuarioAtualId } from "../../common/current-user";
+import { PrismaService } from "../../common/prisma.service";
+import { Relogio } from "../../common/relogio";
+import { paraDate } from "../transactions/datas";
+import { SincronizacaoCreditoService } from "../loans/sincronizacao-credito.service";
+import { itensConfigurados } from "./itens-configurados";
+import { PreviaSincronizacaoService } from "./previa-sincronizacao.service";
+import type { MovimentoClassificado } from "./classificar-movimentos";
+
+const dataISO = z.iso.date();
+const centavos = (valor: number) => Math.round(valor * 100);
+const cabeNoBanco = (valor: number) => Number.isInteger(valor) && valor >= -2_147_483_648 && valor <= 2_147_483_647;
+type Coleta = Awaited<ReturnType<PreviaSincronizacaoService["coletar"]>>;
+type Registro = Omit<Prisma.PluggyMovimentoCreateManyInput, "motivo">;
+
+@Injectable()
+export class SincronizacaoMovimentosService {
+  private readonly logger = new Logger(SincronizacaoMovimentosService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly relogio: Relogio,
+    private readonly previa: PreviaSincronizacaoService,
+    private readonly credito: SincronizacaoCreditoService,
+  ) {}
+
+  @Cron("15 8,12,16,20 * * *", { name: "movimentos-pluggy", timeZone: "America/Fortaleza", waitForCompletion: true })
+  async agendar(): Promise<void> {
+    if (!dataISO.safeParse(process.env.PLUGGY_MOVIMENTOS_DESDE).success) return;
+    try {
+      await this.credito.executar();
+    } catch {
+      this.logger.warn("A sincronização agendada de cartões e contratos da Pluggy falhou.");
+    }
+    try {
+      const resultado = await this.executar();
+      this.logger.log(`Movimentos Pluggy: ${resultado.lancados} lançados, ${resultado.pendentes} pendentes, ${resultado.falhas} falhas de coleta.`);
+    } catch {
+      this.logger.error("A sincronização de movimentos Pluggy falhou.");
+    }
+  }
+
+  async executar() {
+    const inicio = dataISO.safeParse(process.env.PLUGGY_MOVIMENTOS_DESDE).data;
+    if (!inicio) throw new BadRequestException("configure PLUGGY_MOVIMENTOS_DESDE antes de registrar movimentos");
+    const userId = await usuarioAtualId(this.prisma);
+    const coleta = await this.previa.coletar(inicio, await itensConfigurados(this.prisma, userId), true);
+    if (coleta.resumo.falhas || coleta.resumo.conexoesSemContas || !coleta.origemPorConta.size) {
+      return { lancados: 0, pendentes: 0, falhas: coleta.resumo.falhas + coleta.resumo.conexoesSemContas, coletaIncompleta: true };
+    }
+
+    const raw = new Map(coleta.movimentos.map((movimento) => [movimento.transacao.id, movimento]));
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
+      const pausados = await tx.pluggyConnection.findMany({ where: { userId, ativa: false }, select: { itemId: true } });
+      const idsPausados = new Set(pausados.map(({ itemId }) => itemId));
+      if ([...coleta.origemPorConta.values()].some(({ itemId }) => idsPausados.has(itemId))) {
+        return { lancados: 0, pendentes: 0, falhas: 0, coletaIncompleta: true };
+      }
+      const contas = await this.prepararContas(tx, userId, coleta);
+      const categorias = new Map(await Promise.all((["gasto", "receita"] as const).map(async (tipo) => {
+        const categoria = await tx.category.upsert({
+          where: { userId_nome_tipo: { userId, nome: "Outros", tipo } }, update: {},
+          create: { userId, nome: "Outros", tipo, cor: "#6b7280", icone: "ellipsis" },
+        });
+        return [tipo, categoria.id] as const;
+      })));
+      const estagios = new Map<string, string>();
+      let lancados = 0;
+
+      for (const registro of coleta.classificados) {
+        const movimento = raw.get(registro.id);
+        if (!movimento) continue;
+        if (registro.tipo === "transferencia") {
+          const ids = [registro.id, registro.idDestino];
+          const jaLancado = await tx.transaction.count({ where: { userId, origem: "pluggy", externalId: { in: ids } } });
+          if (jaLancado) {
+            const anterior = await tx.pluggyMovimento.findUnique({ where: { userId_externalId: { userId, externalId: registro.idDestino } } });
+            const motivo = anterior?.motivo === "transferencia_vinculada" ? "transferencia_vinculada" : "lancamento_preexistente";
+            ids.forEach((id) => estagios.set(id, motivo));
+            continue;
+          }
+        }
+        const registrado = await this.lancar(tx, userId, registro, contas, categorias, coleta);
+        estagios.set(registro.id, registrado.motivo);
+        lancados += registrado.criados;
+        if (registro.tipo === "transferencia") estagios.set(registro.idDestino, registrado.motivo);
+      }
+
+      let pendentes = 0;
+      for (const [id, motivo] of estagios) {
+        const movimento = raw.get(id);
+        const origem = movimento && coleta.origemPorConta.get(movimento.conta.id);
+        const data = dataISO.safeParse(movimento?.transacao.date.slice(0, 10)).data;
+        if (!movimento || !origem) continue;
+        const txBanco = movimento.transacao;
+        const valor = txBanco.amountInAccountCurrency ?? (txBanco.currencyCode === "BRL" ? txBanco.amount : null);
+        const registro: Registro = {
+          userId, externalId: id, itemId: origem.itemId, contaId: origem.conta.id,
+          contaNome: `${origem.instituicao} · ${origem.conta.name}`, data: data ? paraDate(data) : null,
+          centavos: valor !== null && cabeNoBanco(centavos(valor)) ? centavos(valor) : null,
+          descricao: txBanco.description?.trim() || "Movimento bancário",
+        };
+        const atual = await tx.pluggyMovimento.upsert({
+          where: { userId_externalId: { userId, externalId: id } },
+          create: { ...registro, motivo },
+          update: {},
+          select: { motivo: true },
+        });
+        if (atual.motivo !== motivo && !["lancado", "transferencia_vinculada"].includes(atual.motivo)) {
+          await tx.pluggyMovimento.update({ where: { userId_externalId: { userId, externalId: id } }, data: { motivo } });
+        }
+        if (!["lancado", "transferencia_vinculada"].includes(motivo)) pendentes++;
+      }
+      return { lancados, pendentes, falhas: 0, coletaIncompleta: false };
+    }, { timeout: 60_000 });
+  }
+
+  async pendentes(pagina: number) {
+    const userId = await usuarioAtualId(this.prisma);
+    const itens = await this.prisma.pluggyMovimento.findMany({
+      where: { userId, motivo: { notIn: ["lancado", "transferencia_vinculada"] } },
+      select: { externalId: true, contaNome: true, data: true, centavos: true, descricao: true, motivo: true },
+      orderBy: [{ data: { sort: "desc", nulls: "last" } }, { externalId: "asc" }],
+      skip: (pagina - 1) * 30, take: 31,
+    });
+    return { itens: itens.slice(0, 30), temProxima: itens.length > 30,
+      inicio: dataISO.safeParse(process.env.PLUGGY_MOVIMENTOS_DESDE).data ?? null };
+
+  }
+
+  private async prepararContas(tx: Prisma.TransactionClient, userId: string, coleta: Coleta) {
+    const contas = new Map<string, string>();
+    for (const [id, { conta, instituicao }] of coleta.origemPorConta) {
+      if (conta.type === "CREDIT") {
+        const cartao = await tx.creditCard.findUnique({
+          where: { pluggyId: id }, select: { accountId: true, account: { select: { userId: true, ativo: true } } },
+        });
+        if (cartao?.account.userId === userId && cartao.account.ativo) contas.set(id, cartao.accountId);
+        continue;
+      }
+      const existente = await tx.account.findUnique({ where: { pluggyContaId: id }, select: { id: true, userId: true, ativo: true } });
+      if (existente) {
+        if (existente.userId === userId && existente.ativo) contas.set(id, existente.id);
+        continue;
+      }
+      if (conta.balance == null) continue;
+      let saldoInicial = centavos(conta.balance);
+      for (const { conta: origem, transacao } of coleta.movimentos) {
+        if (origem.id !== id || transacao.status !== "POSTED" || transacao.date.slice(0, 10) < coleta.resumo.inicio ||
+            transacao.date.slice(0, 10) > this.relogio.hoje()) continue;
+        const valor = transacao.amountInAccountCurrency ?? (transacao.currencyCode === "BRL" ? transacao.amount : null);
+        if (valor === null) {
+          saldoInicial = NaN;
+          break;
+        }
+        saldoInicial -= centavos(valor);
+      }
+      if (!cabeNoBanco(saldoInicial)) continue;
+      const nome = `${instituicao} · ${conta.name} · ${id.slice(-8)}`;
+      const salva = await tx.account.create({ data: { userId, tipo: "corrente", nome, pluggyContaId: id, saldoInicial } });
+      contas.set(id, salva.id);
+    }
+    return contas;
+  }
+
+  private async lancar(
+    tx: Prisma.TransactionClient, userId: string, registro: MovimentoClassificado,
+    contas: ReadonlyMap<string, string>, categorias: ReadonlyMap<"receita" | "gasto", string>, coleta: Coleta,
+  ): Promise<{ criados: number; motivo: string }> {
+    if (registro.tipo === "revisao") return { criados: 0, motivo: registro.motivo };
+    if (registro.tipo === "pagamento_cartao") return { criados: 0, motivo: "pagamento_cartao_sem_origem_confirmada" };
+    const accountId = contas.get(registro.contaId);
+    const contaDestinoId = registro.tipo === "transferencia" ? contas.get(registro.contaDestinoId) : undefined;
+    if (!accountId || (registro.tipo === "transferencia" && !contaDestinoId)) return { criados: 0, motivo: "conta_sem_vinculo" };
+
+    let competencia = mesDe(registro.data);
+    let invoiceId: string | undefined;
+    if (registro.tipo === "gasto" && registro.fatura) {
+      const fatura = coleta.origemPorConta.get(registro.contaId)?.faturas.find(({ id }) => id === registro.fatura);
+      const fim = dataISO.safeParse(fatura?.dueDate?.slice(0, 10)).data;
+      const fecha = dataISO.safeParse(fatura?.billClosingDate?.slice(0, 10)).data;
+      if (!fim || !fecha || fecha > fim) return { criados: 0, motivo: "fatura_sem_datas_confirmadas" };
+      competencia = mesDe(fim);
+      const pagamentos = fatura?.payments;
+      const paga = pagamentos?.some((pagamento) => pagamento.valueType === "FULL_PAYMENT" &&
+        pagamento.currencyCode === "BRL" && !!pagamento.paymentDate &&
+        pagamento.paymentDate.slice(0, 10) <= this.relogio.hoje()) ?? false;
+      if (!paga) return { criados: 0, motivo: "fatura_sem_quitacao_confirmada" };
+      const invoice = await tx.invoice.upsert({
+        where: { accountId_mesReferencia: { accountId, mesReferencia: competencia } }, update: {},
+        create: { accountId, mesReferencia: competencia, dataFechamento: paraDate(fecha),
+          dataVencimento: paraDate(fim), status: "paga" },
+      });
+      if (invoice.status !== "paga" || +invoice.dataFechamento !== +paraDate(fecha) || +invoice.dataVencimento !== +paraDate(fim)) {
+        return { criados: 0, motivo: "fatura_local_divergente" };
+      }
+      invoiceId = invoice.id;
+    }
+    const categoryId = registro.tipo === "transferencia" ? undefined : categorias.get(registro.tipo);
+    const { count } = await tx.transaction.createMany({
+      skipDuplicates: true,
+      data: [{ userId, accountId, ...(contaDestinoId && { contaDestinoId }), ...(invoiceId && { invoiceId }),
+        ...(categoryId && { categoryId }), externalId: registro.id, tipo: registro.tipo, origem: "pluggy",
+        status: "confirmada", descricao: registro.descricao, valorCentavos: registro.centavos,
+        dataCompra: paraDate(registro.data), mesCompetencia: competencia }],
+    });
+    return { criados: count, motivo: registro.tipo === "transferencia" ? "transferencia_vinculada" : "lancado" };
+  }
+}

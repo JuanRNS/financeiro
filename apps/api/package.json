@@ -8,7 +8,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "typecheck": "tsc -p tsconfig.json",
-    "build": "bun build src/main.ts --target=node --outdir dist --external '@nestjs/*' --external '@prisma/*' --external pg --external reflect-metadata --external rxjs --external grammy && bun build prisma/seed.ts --target=node --outfile dist/seed.js --external '@prisma/*' --external pg && bun build scripts/pluggy-diagnostico.ts --target=node --outfile dist/pluggy-diagnostico.js",
+    "build": "bun build src/main.ts --target=node --outdir dist --external '@nestjs/*' --external '@prisma/*' --external pg --external reflect-metadata --external rxjs --external grammy && bun build prisma/seed.ts --target=node --outfile dist/seed.js --external '@prisma/*' --external pg && bun build scripts/pluggy-diagnostico.ts --target=node --outfile dist/pluggy-diagnostico.js && bun build scripts/pluggy-previa.ts --target=node --outfile dist/pluggy-previa.js --external '@nestjs/*' --external '@prisma/*' --external pg --external reflect-metadata --external rxjs",
     "start": "node dist/main.js"
   },
   "dependencies": {

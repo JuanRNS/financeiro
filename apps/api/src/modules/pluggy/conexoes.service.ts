@@ -1,30 +1,25 @@
-import { BadGatewayException, BadRequestException, Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { BadGatewayException, BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { MEU_PLUGGY_CONNECTOR_ID } from "@financeiro/shared";
 import type { ConexaoPluggy, ConexaoPluggyDados, ConexoesPluggy, TokenPluggy } from "@financeiro/shared";
 import { usuarioAtualId } from "../../common/current-user";
 import { PrismaService } from "../../common/prisma.service";
-import { identificarInstituicao, itensConfigurados } from "./itens-configurados";
-import { PluggyClient, PluggyErro } from "./pluggy.client";
+import { identificarInstituicao, todosItensConfigurados } from "./itens-configurados";
+import { clientePluggyConfigurado, PluggyClient, PluggyErro } from "./pluggy.client";
 import type { PluggyItem } from "./pluggy.tipos";
 
-function clienteConfigurado(): PluggyClient | null {
-  const clientId = process.env.PLUGGY_CLIENT_ID?.trim();
-  const clientSecret = process.env.PLUGGY_CLIENT_SECRET?.trim();
-  return clientId && clientSecret ? new PluggyClient({ clientId, clientSecret }) : null;
-}
-
 function clienteObrigatorio(): PluggyClient {
-  const cliente = clienteConfigurado();
+  const cliente = clientePluggyConfigurado();
   if (!cliente) throw new ServiceUnavailableException("credenciais da Pluggy não configuradas");
   return cliente;
 }
 
-function resumir(item: PluggyItem, instituicao: string | null): ConexaoPluggy {
+function resumir(item: PluggyItem, instituicao: string | null, ativa = true): ConexaoPluggy {
   return {
     itemId: item.id,
     instituicao: instituicao ?? item.connector?.name ?? "Meu Pluggy",
     status: item.status,
     consentimentoAte: item.consentExpiresAt ?? null,
+    ativa,
   };
 }
 
@@ -43,25 +38,46 @@ export class ConexoesService {
   constructor(private readonly prisma: PrismaService) {}
 
   async listar(): Promise<ConexoesPluggy> {
-    const cliente = clienteConfigurado();
+    const cliente = clientePluggyConfigurado();
     const userId = await usuarioAtualId(this.prisma);
-    const itens = await itensConfigurados(this.prisma, userId);
+    const itens = await todosItensConfigurados(this.prisma, userId);
     const conexoes: ConexaoPluggy[] = [];
 
-    for (const [itemId, nome] of itens) {
+    for (const [itemId, { instituicao, ativa, createdAt }] of itens) {
+      const criadaEm = createdAt?.toISOString() ?? null;
       try {
-        if (cliente) {
+        if (ativa && cliente) {
           const item = await cliente.item(itemId);
-          conexoes.push(resumir(item, nome ?? await nomeDaConexao(cliente, itemId)));
+          conexoes.push({ ...resumir(item, instituicao ?? await nomeDaConexao(cliente, itemId)), criadaEm });
           continue;
         }
       } catch (erro) {
         if (!(erro instanceof PluggyErro)) throw erro;
       }
-      conexoes.push({ itemId, instituicao: nome ?? "Meu Pluggy", status: "INDISPONIVEL", consentimentoAte: null });
+      conexoes.push({ itemId, instituicao: instituicao ?? "Meu Pluggy", ativa, criadaEm, status: "INDISPONIVEL", consentimentoAte: null });
     }
 
     return { configurada: cliente !== null, conexoes };
+  }
+
+  async alterarEstado(id: string, ativa: boolean) {
+    const userId = await usuarioAtualId(this.prisma);
+    const itemId = id.toLowerCase();
+    const conexao = (await todosItensConfigurados(this.prisma, userId)).get(itemId);
+    if (!conexao) throw new NotFoundException("conexão Pluggy não encontrada");
+    if (conexao.ativa === ativa) return { ativa };
+
+    const cliente = !ativa && !conexao.instituicao ? clientePluggyConfigurado() : null;
+    const nome = cliente ? await nomeDaConexao(cliente, itemId) : null;
+    await this.prisma.pluggyConnection.upsert({
+      where: { userId_itemId: { userId, itemId } },
+      create: { userId, itemId, instituicao: conexao.instituicao ?? nome, ativa },
+      update: { ativa },
+    });
+    if (nome) {
+      await this.prisma.pluggyConnection.updateMany({ where: { userId, itemId, instituicao: null }, data: { instituicao: nome } });
+    }
+    return { ativa };
   }
 
   async token(): Promise<TokenPluggy> {
@@ -105,9 +121,9 @@ export class ConexoesService {
 
     const identificada = await nomeDaConexao(cliente, itemId);
     if (identificada) {
-      const itens = await itensConfigurados(this.prisma, userId);
-      for (const [idExistente, nome] of itens) {
-        if (idExistente === itemId || (nome && nome !== identificada)) continue;
+      const itens = await todosItensConfigurados(this.prisma, userId);
+      for (const [idExistente, { instituicao: nome, ativa }] of itens) {
+        if (itens.get(itemId)?.ativa === false || !ativa || idExistente === itemId || (nome && nome !== identificada)) continue;
         try {
           const existente = await cliente.item(idExistente);
           if (existente.status === "UPDATED" && (nome ?? await nomeDaConexao(cliente, idExistente)) === identificada) {
@@ -125,6 +141,6 @@ export class ConexoesService {
       create: { userId, itemId, instituicao },
       update: instituicao === null ? { itemId } : { instituicao },
     });
-    return resumir(item, registro.instituicao);
+    return resumir(item, registro.instituicao, registro.ativa);
   }
 }

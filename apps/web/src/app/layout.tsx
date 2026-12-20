@@ -15,7 +15,13 @@ export const metadata: Metadata = {
   description: "Controle financeiro da família: gastos, receitas, faturas e parcelas.",
   appleWebApp: { capable: true, title: "Financeiro", statusBarStyle: "default" },
   formatDetection: { telephone: false },
-  icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-icon-180.png" },
+  icons: {
+    icon: [
+      { url: "/marca/favicon.png", sizes: "32x32", type: "image/png" },
+      { url: "/marca/favicon.svg", sizes: "any", type: "image/svg+xml" },
+    ],
+    apple: { url: "/icons/apple-icon-180.png?v=marca", sizes: "180x180" },
+  },
 };
 
 export const viewport: Viewport = {

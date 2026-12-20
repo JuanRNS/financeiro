@@ -3,7 +3,12 @@ import { DELETE, GET, PATCH, POST } from "./route";
 
 const CHAVE = "chave-de-teste";
 const fetchOriginal = globalThis.fetch;
-const envOriginal = { url: process.env.API_URL, chave: process.env.API_STATIC_KEY };
+const envOriginal = {
+  url: process.env.API_URL,
+  chave: process.env.API_STATIC_KEY,
+  cadastro: process.env.WEB_CADASTRO_INICIAL_ATIVO,
+  google: process.env.WEB_LOGIN_GOOGLE_ATIVO,
+};
 
 interface Chamada {
   url: string;
@@ -21,7 +26,7 @@ function responderCom(resposta: Response): void {
 
 const contexto = (...path: string[]) => ({ params: Promise.resolve({ path }) });
 
-function restaurar(nome: "API_URL" | "API_STATIC_KEY", valor: string | undefined): void {
+function restaurar(nome: string, valor: string | undefined): void {
   if (valor === undefined) delete process.env[nome];
   else process.env[nome] = valor;
 }
@@ -30,12 +35,16 @@ beforeEach(() => {
   chamadas = [];
   process.env.API_URL = "http://api.teste:3001";
   process.env.API_STATIC_KEY = CHAVE;
+  delete process.env.WEB_CADASTRO_INICIAL_ATIVO;
+  delete process.env.WEB_LOGIN_GOOGLE_ATIVO;
 });
 
 afterEach(() => {
   globalThis.fetch = fetchOriginal;
   restaurar("API_URL", envOriginal.url);
   restaurar("API_STATIC_KEY", envOriginal.chave);
+  restaurar("WEB_CADASTRO_INICIAL_ATIVO", envOriginal.cadastro);
+  restaurar("WEB_LOGIN_GOOGLE_ATIVO", envOriginal.google);
 });
 
 test("GET sem chave do navegador chega à API com x-api-key, caminho e query", async () => {
@@ -81,6 +90,46 @@ test("POST repassa corpo e content-type; status e corpo de erro voltam ao navega
   expect(resposta.status).toBe(409);
   expect(resposta.headers.get("content-type")).toContain("application/json");
   expect(await resposta.json()).toEqual({ mensagem: "Altere pelo parcelamento" });
+});
+
+test("só repassa o token de cadastro autorizado no POST inicial da mesma origem", async () => {
+  process.env.WEB_CADASTRO_INICIAL_ATIVO = "true";
+  responderCom(Response.json({ ok: true }));
+  const enviar = (acao: string, origem: string) => POST(
+    new Request(`http://localhost:3100/api/auth/${acao}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: origem, "x-bootstrap-token": "convite-de-teste" },
+      body: "{}",
+    }),
+    contexto("auth", acao),
+  );
+
+  expect((await enviar("bootstrap", "http://outro.test")).status).toBe(403);
+  expect(chamadas).toHaveLength(0);
+  await enviar("bootstrap", "http://localhost:3100");
+  await enviar("login", "http://localhost:3100");
+  expect(new Headers(chamadas[0]?.init.headers).get("x-bootstrap-token")).toBe("convite-de-teste");
+  expect(new Headers(chamadas[1]?.init.headers).has("x-bootstrap-token")).toBe(false);
+});
+
+test("cadastro e Google ficam indisponíveis no proxy até a habilitação explícita", async () => {
+  responderCom(Response.json({ ok: true }));
+  const enviar = (...path: string[]) => POST(
+    new Request(`http://localhost:3100/api/${path.join("/")}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+    }),
+    contexto(...path),
+  );
+
+  for (const path of [["auth", "bootstrap"], ["auth", "google"], ["AUTH", "Google", "preparar"]]) {
+    expect((await enviar(...path)).status).toBe(404);
+  }
+  expect(chamadas).toHaveLength(0);
+
+  process.env.WEB_LOGIN_GOOGLE_ATIVO = "true";
+  expect((await enviar("auth", "google", "preparar")).status).toBe(200);
+  expect((await enviar("auth", "bootstrap")).status).toBe(404);
+  expect(chamadas).toHaveLength(1);
 });
 
 test("PATCH e DELETE preservam o método; 204 volta sem corpo", async () => {

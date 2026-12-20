@@ -3,6 +3,7 @@ import { ConflictException, HttpException, Injectable, NotFoundException, Unauth
 import bcrypt from "bcryptjs";
 import * as OTPAuth from "otpauth";
 import { PrismaService } from "../../common/prisma.service";
+import { configuracaoGoogle, lerDesafioGoogle, verificarCredencialGoogle } from "./login-google";
 
 type Etapa = "pendente" | "configuracao" | "autenticado";
 export type Sessao = { userId: string; etapa: Etapa; exp: number; versao: number; segredo?: string };
@@ -120,6 +121,33 @@ export class AuthService {
     this.tentativas.delete(chave);
     const etapa = usuario.totpSecret ? "verificacao" : "configuracao";
     return { etapa, token: sessaoAssinada({ userId: usuario.id, etapa: "pendente", versao: usuario.sessionVersion, exp: Date.now() + DURACAO_PENDENTE * 1000 }) };
+  }
+
+  async entrarComGoogle(credencial: string, desafio: string | undefined): Promise<string> {
+    const config = configuracaoGoogle();
+    if (!config) throw new NotFoundException("Acesso com Google indisponível");
+    if (!desafio) throw new UnauthorizedException("Tente novamente com o Google");
+    try {
+      const nonce = await lerDesafioGoogle(desafio);
+      await verificarCredencialGoogle(credencial, config, nonce);
+    } catch {
+      throw new UnauthorizedException("Não foi possível entrar com essa conta Google");
+    }
+
+    const dono = await this.prisma.user.findFirst({
+      orderBy: { createdAt: "asc" },
+      select: { id: true, passwordHash: true, totpSecret: true, sessionVersion: true },
+    });
+    if (!dono?.passwordHash || !dono.totpSecret) {
+      throw new UnauthorizedException("Entre com e-mail e senha para configurar o autenticador primeiro");
+    }
+
+    return sessaoAssinada({
+      userId: dono.id,
+      etapa: "pendente",
+      versao: dono.sessionVersion,
+      exp: Date.now() + DURACAO_PENDENTE * 1000,
+    });
   }
 
   async iniciarTotp(sessao: Sessao): Promise<{ uri: string; segredo: string; token: string }> {

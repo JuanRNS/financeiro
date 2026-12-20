@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { ControlesPreferencias } from "@/components/preferencias/controles-preferencias";
+import { Marca } from "@/components/layout/marca";
 import { BarraInferior, BarraLateral } from "@/components/layout/navegacao";
 import { AdicionarRapido } from "@/components/layout/adicionar-rapido";
 import { NotificacoesCompras } from "@/features/compras/notificacoes";
@@ -34,8 +35,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
     <BarraLateral />
     <div className="lg:pl-60">
       <header className="flex min-h-14 items-center gap-2 border-b border-border bg-background-secondary px-[max(1rem,env(safe-area-inset-left),env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 md:px-6 lg:px-8">
-        <span className="grid size-8 place-items-center rounded-lg bg-primary text-xs font-bold text-primary-foreground lg:hidden" aria-hidden="true">F</span>
-        <span className="font-semibold tracking-tight lg:hidden">Financeiro</span>
+        <Marca className="w-32 min-w-0 lg:hidden" />
         <div className="ml-auto flex items-center justify-end gap-1">
           <ControlesPreferencias />
           <NotificacoesCompras />

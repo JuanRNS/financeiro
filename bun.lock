@@ -22,6 +22,7 @@
         "@prisma/client": "7.10.1",
         "bcryptjs": "3.0.3",
         "grammy": "1.46.0",
+        "jose": "6.2.12",
         "otpauth": "9.6.0",
         "pg": "8.23.1",
         "reflect-metadata": "0.2.2",

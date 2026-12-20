@@ -11,6 +11,7 @@ import { Dinheiro } from "@/components/valor";
 import { api } from "@/lib/api";
 import { useAcao, useFaturasPluggy } from "@/lib/consultas";
 import { formatarData } from "@/lib/formatos";
+import { SituacaoFaturaBanco } from "@/features/faturas/situacao-fatura-banco";
 
 const DATA_HORA = new Intl.DateTimeFormat("pt-BR", {
   dateStyle: "short", timeStyle: "short", timeZone: "America/Fortaleza",
@@ -60,6 +61,7 @@ export function FaturasPluggy() {
                         <TableRow>
                           <TableHead>Vencimento</TableHead>
                           <TableHead>Fechamento</TableHead>
+                          <TableHead>Situação</TableHead>
                           <TableHead className="text-right">Total informado pelo banco</TableHead>
                         </TableRow>
                       </TableHeader>
@@ -68,6 +70,7 @@ export function FaturasPluggy() {
                           <TableRow key={fatura.id}>
                           <TableCell data-label="Vencimento">{formatarData(fatura.vencimento)}</TableCell>
                           <TableCell data-label="Fechamento">{fatura.fechamento ? formatarData(fatura.fechamento) : "—"}</TableCell>
+                          <TableCell data-label="Situação"><SituacaoFaturaBanco situacao={fatura.situacaoPagamento} /></TableCell>
                           <TableCell data-label="Total informado pelo banco" className="text-right"><Dinheiro centavos={fatura.totalCentavos} /></TableCell>
                           </TableRow>
                         ))}

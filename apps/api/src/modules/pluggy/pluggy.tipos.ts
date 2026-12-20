@@ -74,6 +74,8 @@ export const pluggyFaturaSchema = z.object({
   dueDate: z.string().nullish(),
   billClosingDate: z.string().nullish(),
   payments: z.array(z.object({
+    id: z.string().nullish(),
+    amount: z.number().nullish(),
     valueType: z.string().nullish(),
     currencyCode: z.string().nullish(),
     paymentDate: z.string().nullish(),

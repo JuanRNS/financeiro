@@ -29,12 +29,14 @@ export type ConexoesPluggy = {
 
 export type TokenPluggy = { accessToken: string };
 
+export type SituacaoFaturaPluggy = "paga" | "parcial" | "sem_confirmacao";
+
 export type FaturasPluggy = {
   cartoes: {
     id: string;
     nome: string;
     consultadoEm: string | null;
-    faturas: { id: string; vencimento: string; fechamento: string | null; totalCentavos: number }[];
+    faturas: { id: string; vencimento: string; fechamento: string | null; totalCentavos: number; situacaoPagamento?: SituacaoFaturaPluggy }[];
   }[];
 };
 

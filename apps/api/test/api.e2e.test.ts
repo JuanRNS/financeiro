@@ -364,7 +364,8 @@ test("consulta faturas fechadas da Pluggy sem duplicar lançamentos locais", asy
     if (rota.pathname === "/auth") return Response.json({ apiKey: "chave-aplicacao" });
     if (rota.searchParams.get("accountId") === "cartao-indisponivel") return Response.json({}, { status: 503 });
     return Response.json({ results: [
-      { id: "fechada", dueDate: "2026-10-20", billClosingDate: "2026-10-10", totalAmount: valor, totalAmountCurrencyCode: "BRL" },
+      { id: "fechada", dueDate: "2026-10-20", billClosingDate: "2026-10-10", totalAmount: valor, totalAmountCurrencyCode: "BRL",
+        payments: [{ id: "pagamento-fatura", valueType: "FULL_PAYMENT", paymentDate: "2026-10-15", currencyCode: "BRL", amount: valor }] },
       { id: "futura", dueDate: "2026-11-20", billClosingDate: "2026-11-10", totalAmount: 200, totalAmountCurrencyCode: "BRL" },
     ] });
   };
@@ -381,7 +382,7 @@ test("consulta faturas fechadas da Pluggy sem duplicar lançamentos locais", asy
     const lista = await request(servidor).get("/api/pluggy/faturas").set("x-api-key", CHAVE).set("Cookie", cookieAutenticado);
     expect(lista.body.cartoes).toContainEqual({
       id: cartao, nome: "Nubank", consultadoEm: expect.any(String),
-      faturas: [{ id: "fechada", fechamento: "2026-10-10", vencimento: "2026-10-20", totalCentavos: 25150 }],
+      faturas: [{ id: "fechada", fechamento: "2026-10-10", vencimento: "2026-10-20", totalCentavos: 25150, situacaoPagamento: "paga" }],
     });
     expect(lista.body.cartoes).toContainEqual({ id: outroCartao.id, nome: "Outro cartão", consultadoEm: null, faturas: [] });
     expect(await prisma.invoice.count()).toBe(0);

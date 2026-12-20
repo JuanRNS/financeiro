@@ -242,6 +242,8 @@ Em **Entradas bancárias**, selecione a conta de origem, a conta corrente corres
 
 A importação automática usa `PLUGGY_MOVIMENTOS_DESDE` para definir a primeira data, inclusive, e consulta os vínculos ativos às 8h15, 12h15, 16h15 e 20h15 de Fortaleza. Em **Pendências da sincronização**, os movimentos sem classificação segura ficam disponíveis para consulta sem compor os totais. A agenda funciona com dados confirmados em reais. Compras de cartão só viram lançamentos quando a fatura de origem tem datas e quitação confirmadas pela Pluggy. A conciliação de pagamentos, transferências sem contraparte e outros movimentos depende dos dados que o banco fornece.
 
+Nas pendências, **Conciliar** permite registrar uma receita ou despesa na categoria escolhida, unir as duas pontas de uma transferência ou associar um pagamento ao movimento bancário correspondente. Transferências entre contas e pagamentos de cartão ficam fora dos totais mensais de receitas e despesas. O registro de um pagamento conciliado mantém a situação da fatura.
+
 A prévia de leitura em `GET /api/pluggy/sincronizacao/previa?inicio=2026-11-01` retorna contagens sem incluir descrições ou valores. Valide a prévia e a restauração do backup antes de substituir registros manuais. A importação e a exclusão de registros são operações distintas.
 
 ## Integração MCP (piloto de leitura)

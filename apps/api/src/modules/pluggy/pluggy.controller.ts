@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Header, Param, Patch, Post, Query } from "@nestjs/common";
-import { conexaoPluggySchema, consultaEntradasPluggySchema, estadoConexaoPluggySchema, importarEntradasPluggySchema } from "@financeiro/shared";
-import type { ConexaoPluggyDados, ConsultaEntradasPluggyDados, EstadoConexaoPluggy, ImportarEntradasPluggyDados } from "@financeiro/shared";
+import { conciliacaoPluggySchema, conexaoPluggySchema, consultaEntradasPluggySchema, estadoConexaoPluggySchema, importarEntradasPluggySchema } from "@financeiro/shared";
+import type { ConciliacaoPluggyDados, ConexaoPluggyDados, ConsultaEntradasPluggyDados, EstadoConexaoPluggy, ImportarEntradasPluggyDados } from "@financeiro/shared";
 import { z } from "zod";
 import { ZodPipe } from "../../common/zod.pipe";
 import { FaturasPluggyService } from "./faturas-pluggy.service";
@@ -9,6 +9,7 @@ import { EntradasPluggyService } from "./entradas-pluggy.service";
 import { PreviaSincronizacaoService } from "./previa-sincronizacao.service";
 import { SincronizacaoMovimentosService } from "./sincronizacao-movimentos.service";
 import { SaldosPluggyService } from "./saldos-pluggy.service";
+import { ConciliacaoPluggyService } from "./conciliacao-pluggy.service";
 
 @Controller("pluggy")
 export class PluggyController {
@@ -19,6 +20,7 @@ export class PluggyController {
     private readonly previa: PreviaSincronizacaoService,
     private readonly movimentos: SincronizacaoMovimentosService,
     private readonly saldos: SaldosPluggyService,
+    private readonly conciliacao: ConciliacaoPluggyService,
   ) {}
 
   @Get("conexoes")
@@ -76,6 +78,21 @@ export class PluggyController {
   @Header("Cache-Control", "no-store")
   pendencias(@Query("pagina", new ZodPipe(z.coerce.number().int().min(1).max(10_000).default(1))) pagina: number) {
     return this.movimentos.pendentes(pagina);
+  }
+
+  @Get("sincronizacao/pendencias/:id/opcoes")
+  @Header("Cache-Control", "no-store")
+  opcoesConciliacao(@Param("id", new ZodPipe(z.string().min(1).max(200))) id: string) {
+    return this.conciliacao.opcoes(id);
+  }
+
+  @Post("sincronizacao/pendencias/:id/confirmar")
+  @Header("Cache-Control", "no-store")
+  confirmarPendencia(
+    @Param("id", new ZodPipe(z.string().min(1).max(200))) id: string,
+    @Body(new ZodPipe(conciliacaoPluggySchema)) dados: ConciliacaoPluggyDados,
+  ) {
+    return this.conciliacao.confirmar(id, dados);
   }
 
   @Post("sincronizacao/executar")

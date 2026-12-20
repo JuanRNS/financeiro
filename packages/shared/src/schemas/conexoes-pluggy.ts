@@ -70,3 +70,25 @@ export type EntradaPluggy = {
   possivelDuplicata: boolean;
 };
 export type ImportacaoEntradasPluggy = { importadas: number; jaImportadas: number };
+
+export const conciliacaoPluggySchema = z.discriminatedUnion("tipo", [
+  z.strictObject({ tipo: z.literal("lancamento"), categoriaId: idSchema }),
+  z.strictObject({ tipo: z.literal("transferencia"), contraparteId: idSchema.max(200) }),
+  z.strictObject({ tipo: z.literal("pagamento_cartao"), contraparteId: idSchema.max(200) }),
+]);
+
+export type ConciliacaoPluggyDados = z.infer<typeof conciliacaoPluggySchema>;
+
+export type PendenciaPluggy = {
+  externalId: string;
+  contaNome: string;
+  data: string | null;
+  centavos: number | null;
+  descricao: string;
+  motivo: string;
+};
+
+export type OpcoesConciliacaoPluggy = {
+  tipoIndividual: "receita" | "gasto" | null;
+  contrapartes: (PendenciaPluggy & { tipo: "transferencia" | "pagamento_cartao" })[];
+};

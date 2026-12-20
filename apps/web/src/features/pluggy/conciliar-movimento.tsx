@@ -15,6 +15,7 @@ const ACOES = {
   transferencia: "Transferência entre contas",
   pagamento_cartao: "Pagamento de cartão",
   lancamento: "Registrar lançamento",
+  estorno: "Estorno de despesa",
 };
 
 export function ConciliarMovimento({ item, aoFechar, aoConfirmar }: {
@@ -32,10 +33,11 @@ export function ConciliarMovimento({ item, aoFechar, aoConfirmar }: {
   const confirmar = useAcao((dados: ConciliacaoPluggyDados) => api.criar(`${caminho}/confirmar`, dados), aoConfirmar);
   const opcoes = consulta.data;
   const selecionada = opcoes?.contrapartes.find((par) => par.externalId === contraparteId && par.tipo === tipo);
-  const categoria = categorias.data?.find((local) => local.id === categoriaId && local.tipo === opcoes?.tipoIndividual);
+  const tipoCategoria = tipo === "estorno" ? "gasto" : opcoes?.tipoIndividual;
+  const categoria = categorias.data?.find((local) => local.id === categoriaId && local.tipo === tipoCategoria);
 
   function enviar() {
-    if (tipo === "lancamento" && categoria && opcoes?.tipoIndividual) {
+    if ((tipo === "lancamento" || tipo === "estorno") && categoria && opcoes?.tipoIndividual) {
       confirmar.mutate({ tipo, categoriaId });
     } else if ((tipo === "transferencia" || tipo === "pagamento_cartao") && selecionada) {
       confirmar.mutate({ tipo, contraparteId });
@@ -66,6 +68,7 @@ export function ConciliarMovimento({ item, aoFechar, aoConfirmar }: {
         {({ tipoIndividual, contrapartes }) => {
           const acoes = [
             ...(tipoIndividual ? [{ valor: "lancamento", rotulo: tipoIndividual === "receita" ? "Registrar como receita" : "Registrar como despesa" }] : []),
+            ...(tipoIndividual === "receita" ? [{ valor: "estorno", rotulo: "Registrar estorno de despesa" }] : []),
             ...[...new Set(contrapartes.map((item) => item.tipo))].map((valor) => ({ valor, rotulo: ACOES[valor] })),
           ];
           if (!acoes.length) {
@@ -76,20 +79,24 @@ export function ConciliarMovimento({ item, aoFechar, aoConfirmar }: {
               <CampoSelecao id="acao-conciliacao" rotulo="Como conciliar" value={tipo} vazio="Selecione uma ação"
                 opcoes={acoes} onChange={(evento) => {
                   const valor = evento.target.value;
-                  setTipo(valor === "transferencia" || valor === "pagamento_cartao" || valor === "lancamento" ? valor : "");
+                  setTipo(valor === "transferencia" || valor === "pagamento_cartao" || valor === "lancamento" || valor === "estorno" ? valor : "");
                   setContraparteId("");
+                  setCategoriaId("");
                   setErro(undefined);
                 }} />
-              {tipo === "lancamento" && (
+              {(tipo === "lancamento" || tipo === "estorno") && (
                 <>
                   <CampoSelecao id="categoria-conciliacao" rotulo="Categoria" value={categoriaId} vazio="Selecione a categoria"
-                    opcoes={(categorias.data ?? []).filter((categoria) => categoria.tipo === tipoIndividual)
+                    opcoes={(categorias.data ?? []).filter((categoria) => categoria.tipo === tipoCategoria)
                       .map(({ id, nome }) => ({ valor: id, rotulo: nome }))}
                     onChange={(evento) => { setCategoriaId(evento.target.value); setErro(undefined); }} />
                   {contrapartes.length > 0 && (
                     <p className="text-sm text-[var(--warning)]">Há movimentos correspondentes. Confira se esta entrada é uma receita ou despesa antes de confirmar.</p>
                   )}
-                  <p className="text-sm text-muted-foreground">O valor entra nos totais do mês como {tipoIndividual === "receita" ? "receita recebida" : "despesa confirmada"}.</p>
+                  <p className="text-sm text-muted-foreground">
+                    {tipo === "estorno" ? "O valor reduz os gastos confirmados do mês."
+                      : `O valor entra nos totais do mês como ${tipoIndividual === "receita" ? "receita recebida" : "despesa confirmada"}.`}
+                  </p>
                 </>
               )}
               {(tipo === "transferencia" || tipo === "pagamento_cartao") && (

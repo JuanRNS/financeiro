@@ -28,6 +28,7 @@ test("concilia transferências, pagamentos e lançamentos de forma indivisível 
     { ...base, externalId: "pagamento", contaId: "cartao", centavos: -100000, motivo: "pagamento_cartao_sem_origem_confirmada" },
     { ...base, externalId: "venda", contaId: "banco-a", centavos: 1195, motivo: "natureza_nao_confirmada" },
     { ...base, externalId: "compra", contaId: "banco-b", centavos: -785, motivo: "natureza_nao_confirmada" },
+    { ...base, externalId: "devolucao", contaId: "banco-b", centavos: 785, motivo: "natureza_nao_confirmada" },
   ] });
   const servico = new ConciliacaoPluggyService(banco, relogioFixo);
   const comoDono = <T>(acao: () => T) => comUsuarioDaIntegracao(dono, acao);
@@ -63,6 +64,8 @@ test("concilia transferências, pagamentos e lançamentos de forma indivisível 
   await comoDono(() => servico.confirmar("compra", { tipo: "lancamento", categoriaId: gasto }));
   expect(await banco.transaction.findFirst({ where: { externalId: "venda" } })).toMatchObject({ tipo: "receita", valorCentavos: 1195, status: "confirmada" });
   expect(await banco.transaction.findFirst({ where: { externalId: "compra" } })).toMatchObject({ tipo: "gasto", valorCentavos: 785, status: "confirmada" });
-  expect(await banco.transaction.count()).toBe(4);
-  expect(await banco.pluggyMovimento.count({ where: { motivo: { in: ["lancado", "transferencia_vinculada"] } } })).toBe(6);
+  await comoDono(() => servico.confirmar("devolucao", { tipo: "estorno", categoriaId: gasto }));
+  expect(await banco.transaction.findFirst({ where: { externalId: "devolucao" } })).toMatchObject({ tipo: "gasto", valorCentavos: -785 });
+  expect(await banco.transaction.count()).toBe(5);
+  expect(await banco.pluggyMovimento.count({ where: { motivo: { in: ["lancado", "transferencia_vinculada"] } } })).toBe(7);
 });

@@ -75,7 +75,7 @@ export class ConciliacaoPluggyService {
       const movimento = await this.pendente(tx, userId, externalId);
       const hoje = this.relogio.hoje();
       if (!valido(movimento, hoje)) throw new BadRequestException("movimento sem data ou valor válido para conciliar");
-      const outro = dados.tipo === "lancamento" ? null : await this.pendente(tx, userId, dados.contraparteId);
+      const outro = "contraparteId" in dados ? await this.pendente(tx, userId, dados.contraparteId) : null;
       const itens = outro ? [movimento, outro] : [movimento];
       const jaLancado = await tx.transaction.count({
         where: { userId, origem: "pluggy", externalId: { in: itens.map((item) => item.externalId) } },
@@ -86,18 +86,20 @@ export class ConciliacaoPluggyService {
       if (!conta) throw new BadRequestException("conta de origem indisponível no Financeiro");
 
       const base = { userId, origem: "pluggy" as const, status: "confirmada" as const };
-      if (dados.tipo === "lancamento") {
+      if ("categoriaId" in dados) {
         if (conta.cartao) throw new BadRequestException("use uma fatura ou um pagamento para conciliar movimentos de cartão");
-        const tipo = movimento.centavos > 0 ? "receita" : "gasto";
+        const estorno = dados.tipo === "estorno";
+        if (estorno && movimento.centavos < 0) throw new BadRequestException("só uma entrada bancária pode ser registrada como estorno");
+        const tipo = !estorno && movimento.centavos > 0 ? "receita" : "gasto";
         const categoria = await tx.category.findFirst({ where: { id: dados.categoriaId, userId, tipo }, select: { id: true } });
         if (!categoria) throw new BadRequestException("selecione uma categoria compatível com o movimento");
         const lancamento = await tx.transaction.create({ data: {
           ...base, accountId: conta.id, categoryId: categoria.id, tipo, externalId,
-          descricao: movimento.descricao, valorCentavos: Math.abs(movimento.centavos),
+          descricao: movimento.descricao, valorCentavos: estorno ? -movimento.centavos : Math.abs(movimento.centavos),
           dataCompra: movimento.data, mesCompetencia: mesDe(paraDataISO(movimento.data)),
         } });
         await tx.pluggyMovimento.update({ where: { userId_externalId: { userId, externalId } }, data: { motivo: "lancado" } });
-        return { id: lancamento.id, tipo };
+        return { id: lancamento.id, tipo: estorno ? "estorno" : tipo };
       }
 
       const outraConta = outro && contas.get(outro.contaId);

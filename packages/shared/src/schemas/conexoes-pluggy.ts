@@ -73,6 +73,7 @@ export type ImportacaoEntradasPluggy = { importadas: number; jaImportadas: numbe
 
 export const conciliacaoPluggySchema = z.discriminatedUnion("tipo", [
   z.strictObject({ tipo: z.literal("lancamento"), categoriaId: idSchema }),
+  z.strictObject({ tipo: z.literal("estorno"), categoriaId: idSchema }),
   z.strictObject({ tipo: z.literal("transferencia"), contraparteId: idSchema.max(200) }),
   z.strictObject({ tipo: z.literal("pagamento_cartao"), contraparteId: idSchema.max(200) }),
 ]);

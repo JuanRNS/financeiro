@@ -244,12 +244,12 @@ function cenarioAmex(pix: unknown[], creditos: unknown[], total = 1800): Cenario
 const CREDITO_AMEX = pagamentoNoCartao("amex-pgto", "2026-12-05", 500, "fatura-cartao-amex");
 
 describe("(D) pagamento do cartão feito por outra instituição", () => {
-  test("D1: PIX de R$ 500 sem identificar o emissor casa com um crédito do cartão: vai para revisão, não vira gasto", async () => {
+  test("D1 (alterado no Lote C): PIX de R$ 500 para um terceiro conhecido (CPF diferente do emissor) não é pagamento do cartão: segue gasto lançado, mesmo coincidindo com um crédito", async () => {
     const servico = await preparar(cenarioAmex([pixPara("pix-1", "2026-12-04", 500, "Pix enviado VOLNA", "22233344455")], [CREDITO_AMEX]), ["cartao-amex"]);
     await servico.executar();
     const e = await estado();
-    expect(motivo(e, "pix-1")).toBe("pagamento_cartao_entre_instituicoes");
-    expect(virouGasto(e, "pix-1")).toBe(false);
+    expect(motivo(e, "pix-1")).toBe("lancado");
+    expect(virouGasto(e, "pix-1")).toBe(true);
     expect(transferencias(e)).toEqual([]);
   });
 
@@ -332,8 +332,8 @@ describe("(E) dois candidatos iguais vão para revisão, nunca para conciliaçã
   });
 });
 
-describe("(F) pagamento parcial e excedente não quitam a fatura nem viram gasto", () => {
-  test.each([["parcial", 500], ["excedente", 1200]])("pagamento %s de R$ %d fica em revisão com motivo e a fatura segue fechada", async (_nome, valor) => {
+describe("(F) (alterado no Lote C) pagamento parcial e excedente viram transferência, sem quitar a fatura e sem virar gasto", () => {
+  test.each([["parcial", 500], ["excedente", 1200]])("pagamento %s de R$ %d: transferência para o cartão e a fatura segue fechada", async (_nome, valor) => {
     const servico = await preparar(cenarioBB({
       bancarios: [debitoBancario("debito-bb", "2026-12-02", valor)],
       creditos: [pagamentoNoCartao("credito-cartao", "2026-12-01", valor, "fatura-cartao-bb")],
@@ -341,8 +341,9 @@ describe("(F) pagamento parcial e excedente não quitam a fatura nem viram gasto
     await servico.executar();
     const e = await estado();
     expect(virouGasto(e, "debito-bb")).toBe(false);
-    expect(motivo(e, "debito-bb")).toBe("pagamento_cartao_valor_divergente");
-    expect(transferencias(e)).toEqual([]);
+    expect(transferencias(e)).toMatchObject([{ externalId: "debito-bb", valorCentavos: Math.round(valor * 100) }]);
+    expect(motivo(e, "debito-bb")).toBe("transferencia_vinculada");
+    expect(faturasPagas(e)).toEqual([]);
     expect(e.faturas).toMatchObject([{ status: "fechada" }]);
   });
 });
@@ -457,9 +458,8 @@ describe("(J) compras fora da janela PLUGGY_MOVIMENTOS_DESDE não podem fabricar
     });
     await servico.executar();
     const e = await estado();
-    expect(transferencias(e)).toEqual([]);
+    expect(transferencias(e)).toMatchObject([{ externalId: "debito-bb", valorCentavos: 55098 }]); // alterado no Lote C: transfere, sem quitar
     expect(faturasPagas(e)).toEqual([]);
-    expect(motivo(e, "debito-bb")).toBe("pagamento_cartao_valor_divergente");
     expect(virouGasto(e, "debito-bb")).toBe(false);
   });
   test("fechamento em 31/03 com janela desde 01/03: o ciclo começou em fevereiro, então a soma visível não casa", async () => {
@@ -476,9 +476,8 @@ describe("(J) compras fora da janela PLUGGY_MOVIMENTOS_DESDE não podem fabricar
     });
     await servico.executar();
     const e = await estado();
-    expect(transferencias(e)).toEqual([]);
+    expect(transferencias(e)).toMatchObject([{ externalId: "debito-bb", valorCentavos: 55098 }]); // alterado no Lote C: transfere, sem quitar
     expect(faturasPagas(e)).toEqual([]);
-    expect(motivo(e, "debito-bb")).toBe("pagamento_cartao_valor_divergente");
   });
 });
 
@@ -511,9 +510,9 @@ describe("(K) pagamento antecipado entre instituições: só o favorecido certo 
     expect(idsTransferidos(e)).toEqual(["br-1", "br-2", "br-3"]);
     expect(transferencias(e).every(({ contaDestinoId, valorCentavos }) => contaDestinoId === cartaoConta.id && valorCentavos === 50000)).toBe(true);
     expect(faturasPagas(e)).toEqual([]); // antecipado: 500 não é o total da fatura
-    for (const id of ["gw-1", "gw-2", "gw-3"]) {
-      expect(motivo(e, id)).toBe("pagamento_cartao_entre_instituicoes");
-      expect(virouGasto(e, id)).toBe(false);
+    for (const id of ["gw-1", "gw-2", "gw-3"]) { // alterado no Lote C: terceiro conhecido segue como gasto
+      expect(motivo(e, id)).toBe("lancado");
+      expect(virouGasto(e, id)).toBe(true);
     }
     expect(transferencias(e).some(({ externalId }) => externalId?.startsWith("gw-"))).toBe(false);
   });
@@ -572,4 +571,203 @@ describe("(K) pagamento antecipado entre instituições: só o favorecido certo 
     expect(await servico.executar()).toMatchObject({ lancados: 0 });
     expect(await estado()).toEqual(primeiro);
   });
+});
+
+// ---- Lote C: terceiro conhecido, PIX sem documento na mesma instituição, pagamento parcial/antecipado ----
+const CNPJ_GATEWAY = "12345678000195";
+const cenarioC1 = () => cenarioAmex([pixGateway("gw-1", "2026-12-05", 500, "PAYPAG", CNPJ_GATEWAY)], [CREDITO_AMEX]);
+const pixSemDocumento = (id: string, date: string, valor: number) => ({
+  ...base, id, date, description: "PIX QR CODE DINAMICO RECEBTO PAGTO ANTECIPADO", amount: -valor, type: "DEBIT", operationType: "PIX",
+});
+/** Bradesco: conta e cartão no mesmo item; fatura fechada de R$ 3.726,33. */
+function cenarioBradesco(debitos: unknown[], creditos: unknown[]): Cenario {
+  const { compras, fatura } = cartao("cartao-br", { valores: [2000, 1726.33] });
+  return {
+    contas: { [ITEM_BB]: [contaBancaria("conta-br", "Conta Bradesco"), { ...contaCartao("cartao-br"), name: "Cartão Bradesco" }] },
+    movimentos: { "conta-br": debitos, "cartao-br": [...compras, ...creditos] },
+    faturas: { "cartao-br": [fatura] },
+  };
+}
+const ANTECIPADO = pagamentoNoCartao("cr-ant", "2026-12-15", 3100, "fatura-cartao-br", "PENDING");
+const cenarioC2 = () => cenarioBradesco([pixSemDocumento("pix-qr", "2026-12-15", 3100)], [ANTECIPADO]);
+const cenarioC3 = () => cenarioBB({
+  bancarios: [debitoBancario("debito-bb", "2026-12-02", 500)],
+  creditos: [pagamentoNoCartao("credito-cartao", "2026-12-01", 500, "fatura-cartao-bb")],
+});
+
+describe("(L) Lote C", () => {
+  test("C1: PIX de R$ 500 para o CNPJ de um gateway (PAYPAG) no mesmo dia de um crédito Amex de R$ 500: gasto lançado, nunca transferência", async () => {
+    const servico = await preparar(cenarioC1(), ["cartao-amex"]);
+    await servico.executar();
+    const e = await estado();
+    expect(motivo(e, "gw-1")).toBe("lancado");
+    expect(virouGasto(e, "gw-1")).toBe(true);
+    expect(transferencias(e)).toEqual([]);
+  });
+
+  test("C1b: débito sem favorecido identificado (não é PIX) que casa com um crédito de cartão de outra instituição continua em revisão [já passa hoje: guarda]", async () => {
+    const servico = await preparar(cenarioAmex([debitoBancario("deb-1", "2026-12-04", 500, "Pagto cartão crédito")], [CREDITO_AMEX]), ["cartao-amex"]);
+    await servico.executar();
+    const e = await estado();
+    expect(motivo(e, "deb-1")).toBe("pagamento_cartao_entre_instituicoes");
+    expect(virouGasto(e, "deb-1")).toBe(false);
+    expect(transferencias(e)).toEqual([]);
+  });
+
+  test("C2: PIX QR Code sem documentos na mesma instituição (R$ 3.100 em 15/12) + crédito PENDING igual no cartão: transferência, fatura de R$ 3.726,33 segue fechada", async () => {
+    const servico = await preparar(cenarioC2(), ["cartao-br"]);
+    await servico.executar();
+    const e = await estado();
+    const cartaoConta = await banco.account.findFirstOrThrow({ where: { tipo: "cartao" } });
+    expect(transferencias(e)).toMatchObject([{ externalId: "pix-qr", valorCentavos: 310000, contaDestinoId: cartaoConta.id }]);
+    expect(virouGasto(e, "pix-qr")).toBe(false);
+    expect(motivo(e, "cr-ant")).toBe("transferencia_vinculada");
+    expect(faturasPagas(e)).toEqual([]);
+    expect(e.faturas).toMatchObject([{ status: "fechada" }]);
+  });
+
+  test("C2b: o mesmo PIX sem documentos e SEM crédito de cartão correspondente continua em revisão por natureza não confirmada [já passa hoje: guarda]", async () => {
+    const servico = await preparar(cenarioBradesco([pixSemDocumento("pix-qr", "2026-12-15", 3100)], []), ["cartao-br"]);
+    await servico.executar();
+    const e = await estado();
+    expect(motivo(e, "pix-qr")).toBe("natureza_nao_confirmada");
+    expect(transferencias(e)).toEqual([]);
+  });
+
+  test("C2c: dois PIX sem documentos de R$ 3.100 para um só crédito: ambos em revisão ambígua, nada automático", async () => {
+    const servico = await preparar(cenarioBradesco([pixSemDocumento("pix-1", "2026-12-15", 3100), pixSemDocumento("pix-2", "2026-12-16", 3100)], [ANTECIPADO]), ["cartao-br"]);
+    await servico.executar();
+    const e = await estado();
+    expect(["pix-1", "pix-2"].map((id) => motivo(e, id))).toEqual(["pagamento_cartao_ambiguo", "pagamento_cartao_ambiguo"]);
+    expect(transferencias(e)).toEqual([]);
+  });
+
+  test("C3: pagamento parcial único (R$ 500 contra fatura de R$ 1.050,98) vira transferência, sem despesa e sem marcar fatura paga", async () => {
+    const servico = await preparar(cenarioC3());
+    await servico.executar();
+    const e = await estado();
+    expect(transferencias(e)).toMatchObject([{ externalId: "debito-bb", valorCentavos: 50000 }]);
+    expect(faturasPagas(e)).toEqual([]);
+    expect(somaGastos(e)).toBe(105098); // só as compras do cartão
+  });
+
+  test.each([
+    ["C1 (gasto)", cenarioC1, ["cartao-amex"], 0],
+    ["C2 (PIX sem documento)", cenarioC2, ["cartao-br"], 1],
+    ["C3 (pagamento parcial)", cenarioC3, ["cartao-bb"], 1],
+  ])("C4: %s é idempotente: a segunda execução não cria nem altera nada", async (_nome, cenarioDe, cartoes, esperadas) => {
+    const servico = await preparar(cenarioDe(), cartoes);
+    await servico.executar();
+    const primeiro = await estado();
+    expect(transferencias(primeiro)).toHaveLength(esperadas);
+    if (!esperadas) expect(virouGasto(primeiro, "gw-1")).toBe(true); // estável e correto, não só estável
+    expect(await servico.executar()).toMatchObject({ lancados: 0 });
+    expect(await estado()).toEqual(primeiro);
+  });
+});
+
+// ---- Bloco M (aguardando aprovação): terceiro conhecido também na MESMA instituição, se o emissor está no mapa ----
+describe("(M) PIX para terceiro conhecido na mesma instituição", () => {
+  test("M1: conta Bradesco, PIX de R$ 3.100 para um terceiro identificado (CPF) + crédito igual no cartão Bradesco: gasto lançado, não transferência", async () => {
+    const servico = await preparar(cenarioBradesco([pixPara("pix-loja", "2026-12-15", 3100, "Pix enviado LOJA ALFA", "22233344455")], [ANTECIPADO]), ["cartao-br"]);
+    await servico.executar();
+    const e = await estado();
+    expect(motivo(e, "pix-loja")).toBe("lancado");
+    expect(virouGasto(e, "pix-loja")).toBe(true);
+    expect(transferencias(e)).toEqual([]);
+  });
+
+  test("M2: emissor fora do mapa (BB): o mesmo PIX para terceiro identificado, com crédito e valor da fatura, continua pareando e quitando [já passa hoje: guarda]", async () => {
+    const pix = pixPara("pix-bb", "2026-12-02", 1050.98, "Pix enviado FULANO", "22233344455");
+    const servico = await preparar(cenarioBB({ bancarios: [pix], creditos: [CREDITO_PENDENTE] }));
+    await servico.executar();
+    const e = await estado();
+    expect(transferencias(e)).toMatchObject([{ externalId: "pix-bb", valorCentavos: 105098 }]);
+    expect(virouGasto(e, "pix-bb")).toBe(false);
+    expect(e.faturas).toMatchObject([{ status: "paga" }]);
+  });
+});
+
+// ---- Lote D (aguardando aprovação): desempate por evidência de vínculo ---------------------------------
+// Só vale quando valor, data (±5 dias) e cartão já batem; o horário vem do campo date do movimento.
+const MARCADOR = "PIX QR CODE DINAMICO - DES  RECEBTO PAGTO ANTEC G";
+const pixLivre = (id: string, date: string, valor: number, descricao: string) =>
+  ({ ...base, id, date, description: descricao, amount: -valor, type: "DEBIT", operationType: "PIX" });
+const creditoCartao = (id: string, date: string, valor: number, status = "POSTED") =>
+  pagamentoNoCartao(id, date, valor, "fatura-cartao-br", status);
+const cenarioDa = () => cenarioBradesco(
+  [pixLivre("deb-ant", "2026-11-02T10:00:00.000Z", 500, MARCADOR), pixLivre("deb-den", "2026-11-02T14:30:00.000Z", 500, "PIX ENVIADO - DES DENISON ALVES CARVALH")],
+  [creditoCartao("cred", "2026-11-02T03:00:00.000Z", 500)],
+);
+const cenarioDd = () => cenarioBradesco(
+  [pixLivre("deb-a", "2026-12-15T23:23:44.000Z", 3100, "PIX ENVIADO - DES FULANO"), pixLivre("deb-b", "2026-12-15T14:10:02.000Z", 3100, "PIX ENVIADO - DES CICLANO")],
+  [creditoCartao("cred", "2026-12-15T23:23:44.058Z", 3100, "PENDING")],
+);
+
+describe("(N) Lote D: desempate por marcador de pagamento antecipado e por horário", () => {
+  test("D-a: dois débitos de R$ 500 no mesmo dia e um crédito: só o débito com 'PAGTO ANTEC' pareia; o outro não vira transferência", async () => {
+    const servico = await preparar(cenarioDa(), ["cartao-br"]);
+    await servico.executar();
+    const e = await estado();
+    expect(transferencias(e)).toMatchObject([{ externalId: "deb-ant", valorCentavos: 50000 }]);
+    expect(motivo(e, "deb-den")).toBe("natureza_nao_confirmada");
+    expect(virouGasto(e, "deb-den")).toBe(false);
+  });
+
+  test("D-b: dois débitos, AMBOS com 'PAGTO ANTEC', para um só crédito: ambos ambíguos [já passa hoje: guarda]", async () => {
+    const servico = await preparar(cenarioBradesco(
+      [pixLivre("deb-1", "2026-11-02T10:00:00.000Z", 500, MARCADOR), pixLivre("deb-2", "2026-11-02T14:30:00.000Z", 500, `${MARCADOR} 2`)],
+      [creditoCartao("cred", "2026-11-02T03:00:00.000Z", 500)],
+    ), ["cartao-br"]);
+    await servico.executar();
+    const e = await estado();
+    expect(["deb-1", "deb-2"].map((id) => motivo(e, id))).toEqual(["pagamento_cartao_ambiguo", "pagamento_cartao_ambiguo"]);
+    expect(transferencias(e)).toEqual([]);
+  });
+
+  test.each([
+    ["valor diferente do crédito", [creditoCartao("cred", "2026-11-02T03:00:00.000Z", 600)]],
+    ["crédito fora de ±5 dias", [creditoCartao("cred", "2026-11-10T03:00:00.000Z", 500)]],
+    ["sem nenhum crédito", []],
+  ])("D-c: o marcador sozinho nunca pareia (%s) [já passa hoje: guarda]", async (_nome, creditos) => {
+    const servico = await preparar(cenarioBradesco([pixLivre("deb-ant", "2026-11-02T10:00:00.000Z", 500, MARCADOR)], creditos), ["cartao-br"]);
+    await servico.executar();
+    const e = await estado();
+    expect(transferencias(e)).toEqual([]);
+    expect(motivo(e, "deb-ant")).toBe("natureza_nao_confirmada");
+  });
+
+  test("D-d: crédito com horário real e dois débitos iguais: só o que está a 60 s do crédito (23:23:44) pareia", async () => {
+    const servico = await preparar(cenarioDd(), ["cartao-br"]);
+    await servico.executar();
+    const e = await estado();
+    expect(transferencias(e)).toMatchObject([{ externalId: "deb-a", valorCentavos: 310000 }]);
+    expect(motivo(e, "deb-b")).toBe("natureza_nao_confirmada");
+  });
+
+  test.each([
+    ["nenhum débito dentro de 60 s", "2026-12-15T23:20:00.000Z", "2026-12-15T14:10:02.000Z", "2026-12-15T23:23:44.058Z"],
+    ["os dois dentro de 60 s", "2026-12-15T23:23:40.000Z", "2026-12-15T23:24:10.000Z", "2026-12-15T23:23:44.058Z"],
+    ["crédito só com data (03:00Z) ignora o horário, mesmo com um débito a 10 s", "2026-12-15T03:00:10.000Z", "2026-12-15T14:10:02.000Z", "2026-12-15T03:00:00.000Z"],
+    ["crédito só com data (00:00Z) ignora o horário", "2026-12-15T00:00:10.000Z", "2026-12-15T14:10:02.000Z", "2026-12-15T00:00:00.000Z"],
+  ])("D-d: %s => volta à regra anterior: ambos ambíguos [já passa hoje: guarda]", async (_nome, horaA, horaB, horaCredito) => {
+    const servico = await preparar(cenarioBradesco(
+      [pixLivre("deb-a", horaA, 3100, "PIX ENVIADO - DES FULANO"), pixLivre("deb-b", horaB, 3100, "PIX ENVIADO - DES CICLANO")],
+      [creditoCartao("cred", horaCredito, 3100, "PENDING")],
+    ), ["cartao-br"]);
+    await servico.executar();
+    const e = await estado();
+    expect(["deb-a", "deb-b"].map((id) => motivo(e, id))).toEqual(["pagamento_cartao_ambiguo", "pagamento_cartao_ambiguo"]);
+    expect(transferencias(e)).toEqual([]);
+  });
+
+  test.each([["marcador (02/11)", cenarioDa, "deb-ant"], ["horário (15/12)", cenarioDd, "deb-a"]])(
+    "D-e: desempate por %s é idempotente: a segunda execução não cria nem altera nada", async (_nome, cenarioDe, transferido) => {
+      const servico = await preparar(cenarioDe(), ["cartao-br"]);
+      await servico.executar();
+      const primeiro = await estado();
+      expect(transferencias(primeiro)).toMatchObject([{ externalId: transferido }]); // estável e correto
+      expect(await servico.executar()).toMatchObject({ lancados: 0 });
+      expect(await estado()).toEqual(primeiro);
+    });
 });

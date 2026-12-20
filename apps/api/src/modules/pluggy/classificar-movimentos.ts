@@ -16,14 +16,17 @@ export type Lancamento = {
   data: DataISO;
   centavos: number;
   descricao: string;
+  /** Instante do campo date da Pluggy; só tem horário real quando não é meia-noite UTC nem 03:00Z (data pura em BRT). */
+  instante: number;
+  temHorario: boolean;
 };
 
 export type MovimentoClassificado =
-  | (Lancamento & { tipo: "receita" | "gasto"; fatura?: string; favorecido?: string })
+  | (Lancamento & { tipo: "receita" | "gasto"; fatura?: string; favorecido?: string; naoConfirmado?: true })
   | (Lancamento & { tipo: "transferencia"; contaDestinoId: string; idDestino: string; fatura?: string })
   | (Lancamento & { tipo: "evidencia_pagamento_cartao"; fatura?: string })
   | { id: string; tipo: "revisao"; motivo: string }
-  | { id: string; tipo: "pagamento_cartao"; fatura: string; contaId: string; data: DataISO; centavos: number };
+  | { id: string; tipo: "pagamento_cartao"; fatura: string } & Pick<Lancamento, "contaId" | "data" | "centavos" | "instante" | "temHorario">;
 
 type Candidato = {
   conta: Movimento["conta"];
@@ -37,6 +40,12 @@ function documento(parte: NonNullable<PluggyTransacao["paymentData"]>["payer"]):
   const valor = parte?.documentNumber;
   const digitos = (typeof valor === "string" ? valor : valor?.value)?.replace(/\D/g, "");
   return digitos?.length === 11 || digitos?.length === 14 ? digitos : null;
+}
+
+function instanteDe(date: string): Pick<Lancamento, "instante" | "temHorario"> {
+  const instante = Date.parse(date);
+  const noDia = instante % DIA_MS;
+  return { instante, temHorario: !Number.isNaN(instante) && noDia !== 0 && noDia !== 3 * 3_600_000 };
 }
 
 export function datasProximas(a: DataISO, b: DataISO): boolean {
@@ -80,7 +89,7 @@ export function classificarMovimentos(movimentos: Movimento[], inicio: DataISO, 
       continue;
     }
     candidatos.set(id, {
-      conta, transacao, lancamento: { id, contaId: conta.id, data, centavos, descricao: transacao.description?.trim() || "Movimento bancário" },
+      conta, transacao, lancamento: { id, contaId: conta.id, data, centavos, descricao: transacao.description?.trim() || "Movimento bancário", ...instanteDe(transacao.date) },
       documentoOrigem: documento(transacao.paymentData?.payer),
       documentoDestino: documento(transacao.paymentData?.receiver),
     });
@@ -122,6 +131,9 @@ export function classificarMovimentos(movimentos: Movimento[], inicio: DataISO, 
       resultado.push({ id, tipo: "revisao", motivo: "transferencia_sem_par_unico" });
     } else if (["OPERACAO_CREDITO", "RESGATE_APLIC_FINANCEIRA", "APLIC_FINANCEIRA", "PORTABILIDADE_SALARIO", "TRANSFERENCIA_MESMA_INSTITUICAO"].includes(operacao)) {
       resultado.push({ id, tipo: "revisao", motivo: "natureza_financeira_especial" });
+    } else if (!credito && operacao === "PIX" && !dados.documentoDestino) {
+      // Sem favorecido identificado: só vira lançamento se a conciliação de cartão o parear; senão volta para revisão.
+      resultado.push({ ...lancamento, tipo: "gasto", naoConfirmado: true });
     } else if ((operacao === "PIX" && (!dados.documentoOrigem || !dados.documentoDestino)) || (credito && !["PIX", "FOLHA_PAGAMENTO", "DEPOSITO", "RENDIMENTO_APLIC_FINANCEIRA"].includes(operacao))) {
       resultado.push({ id, tipo: "revisao", motivo: "natureza_nao_confirmada" });
     } else {

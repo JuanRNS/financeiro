@@ -20,4 +20,13 @@ export const contratoCreditoSchema = z.object({
 export type ContratoCreditoDados = z.infer<typeof contratoCreditoSchema>;
 export type ContratoCredito = ContratoCreditoDados & { id: string; origem: "manual" | "pluggy" };
 
-export type SincronizacaoCredito = { cartoes: number; contratos: number; conexoesIgnoradas?: number };
+export type SincronizacaoCredito = {
+  cartoes: number;
+  contratos: number;
+  conexoesIgnoradas?: number;
+  motivosConexoesIgnoradas?: {
+    semContas: number;
+    semInstituicao: number;
+    repetidas: number;
+  };
+};

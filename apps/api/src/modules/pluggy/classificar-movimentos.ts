@@ -60,12 +60,15 @@ function mesmoTitular(debito: Candidato, credito: Candidato): boolean {
   return pertenceAoTitular(debito) && pertenceAoTitular(credito) && debito.documentoOrigem === credito.documentoOrigem;
 }
 
-/** PIX sem favorecido/pagador identificados: só o horário real (<= 60 s) dos dois lados sustenta a contrapartida. */
+/**
+ * PIX do débito sem favorecido identificado: só o horário real (<= 60 s) dos dois lados sustenta a contrapartida.
+ * O crédito pode vir sem pagador ou com o mesmo pagador do débito (mesmo titular); pagador diferente não conta.
+ */
 function semDocumentos(debito: Candidato, credito: Candidato): boolean {
   const { temHorario: aHora, instante: a } = debito.lancamento;
   const { temHorario: bHora, instante: b } = credito.lancamento;
   return debito.transacao.operationType === "PIX" && credito.transacao.operationType === "PIX"
-    && !debito.documentoDestino && !credito.documentoOrigem && aHora && bHora && Math.abs(a - b) <= 60_000;
+    && !debito.documentoDestino && (!credito.documentoOrigem || credito.documentoOrigem === debito.documentoOrigem) && aHora && bHora && Math.abs(a - b) <= 60_000;
 }
 
 function corresponde(debito: Candidato, credito: Candidato): boolean {

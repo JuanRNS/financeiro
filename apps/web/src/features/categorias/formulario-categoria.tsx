@@ -51,7 +51,14 @@ export function FormularioCategoria({ alvo, aoFechar }: { alvo: Categoria | null
           erro={erros.tipo}
         />
       )}
-      <CampoTexto id="categoria-cor" rotulo="Cor" type="color" className="h-9 w-20 p-1" value={cor} onChange={(e) => setCor(e.target.value)} erro={erros.cor} />
+      <div className="grid gap-2">
+        <label htmlFor="categoria-cor" className="text-sm font-medium">Cor da categoria</label>
+        <div className="flex flex-wrap items-center gap-3">
+          <input id="categoria-cor" type="color" className="size-11 rounded-lg border border-input bg-background p-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" value={cor} onChange={(e) => setCor(e.target.value)} aria-invalid={Boolean(erros.cor)} aria-describedby={erros.cor ? "categoria-cor-erro" : undefined} />
+          <output htmlFor="categoria-cor" className="font-mono text-sm text-muted-foreground">{cor.toUpperCase()}</output>
+        </div>
+        {erros.cor && <p id="categoria-cor-erro" role="alert" className="text-sm text-destructive">{erros.cor}</p>}
+      </div>
     </DialogoFormulario>
   );
 }

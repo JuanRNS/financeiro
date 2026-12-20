@@ -1,7 +1,5 @@
 "use client";
 
-import type { ExtratoCartao } from "@financeiro/shared";
-import { useQueries } from "@tanstack/react-query";
 import { RefreshCwIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -11,37 +9,25 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { api } from "@/lib/api";
-import { useContas } from "@/lib/consultas";
+import { Dinheiro } from "@/components/valor";
 import { formatarData } from "@/lib/formatos";
+import { useCompras } from "./use-compras";
 
 export function Compras() {
-  const contas = useContas();
-  const cartoes = (contas.data ?? []).filter((conta) => conta.ativo && conta.cartao?.extratoPluggy);
   const [cartaoId, setCartaoId] = useState("");
-  const consultas = useQueries({ queries: cartoes.map((cartao) => ({
-    queryKey: ["extrato-cartao", cartao.id],
-    queryFn: () => api.obter<ExtratoCartao>(`accounts/${encodeURIComponent(cartao.id)}/extrato`),
-  })) });
-  const compras = consultas.flatMap((consulta, indice) => (consulta.data?.gastos ?? []).map((gasto) => ({
-    ...gasto, cartaoId: cartoes[indice]!.id, cartao: cartoes[indice]!.nome,
-  }))).filter((compra) => !cartaoId || compra.cartaoId === cartaoId)
-    .sort((a, b) => b.data.localeCompare(a.data));
-  const carregando = contas.isPending || consultas.some((consulta) => consulta.isPending);
-  const atualizando = contas.isFetching || consultas.some((consulta) => consulta.isFetching);
-  const falhas = consultas.flatMap((consulta, indice) => consulta.error ? [cartoes[indice]!.nome] : []);
+  const { cartoes, compras, erroContas, falhas, carregando, atualizando, atualizar } = useCompras(cartaoId);
 
   return (
     <>
       <Cabecalho titulo="Compras" descricao="Lançamentos dos seus cartões conectados nos últimos 60 dias.">
-        <Button variant="outline" disabled={atualizando} onClick={() => { void contas.refetch(); consultas.forEach((consulta) => void consulta.refetch()); }}>
+        <Button variant="outline" disabled={atualizando} onClick={atualizar}>
           <RefreshCwIcon aria-hidden="true" /> {atualizando ? "Consultando…" : "Atualizar"}
         </Button>
       </Cabecalho>
-      {contas.error && <AlertaErro erro={contas.error} />}
+      {erroContas && <AlertaErro erro={erroContas} />}
       {falhas.length > 0 && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">Não foi possível consultar: {falhas.join(", ")}. Tente atualizar novamente.</p>}
       {carregando && <Carregando rotulo="Consultando compras dos cartões…" />}
-      {!carregando && !contas.error && cartoes.length === 0 && <Vazio>Nenhum cartão conectado disponível. Confira suas <Link className="underline underline-offset-4" href="/contas">contas e cartões</Link>.</Vazio>}
+      {!carregando && !erroContas && cartoes.length === 0 && <Vazio>Nenhum cartão conectado disponível. Confira suas <Link className="underline underline-offset-4" href="/contas">contas e cartões</Link>.</Vazio>}
       {cartoes.length > 0 && (
         <section aria-labelledby="lista-compras" className="grid gap-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
@@ -50,13 +36,13 @@ export function Compras() {
           </div>
           {!carregando && compras.length === 0 ? <Vazio>Nenhuma compra encontrada no período para os cartões consultados.</Vazio> : compras.length > 0 && (
             <div className="overflow-hidden rounded-xl border bg-card">
-              <Table>
+              <Table responsivo aria-label="Compras dos cartões">
                 <TableHeader><TableRow><TableHead>Data</TableHead><TableHead>Descrição</TableHead><TableHead>Cartão</TableHead><TableHead className="text-right">Valor</TableHead></TableRow></TableHeader>
                 <TableBody>{compras.map((compra) => <TableRow key={`${compra.cartaoId}:${compra.id}`}>
-                  <TableCell className="whitespace-nowrap">{formatarData(compra.data)}</TableCell>
-                  <TableCell className="whitespace-normal">{compra.descricao ?? "Compra no cartão"} {compra.pendente && <Badge variant="outline">Pendente</Badge>}</TableCell>
-                  <TableCell className="whitespace-normal">{compra.cartao}</TableCell>
-                  <TableCell className="text-right tabular-nums whitespace-nowrap">{new Intl.NumberFormat("pt-BR", { style: "currency", currency: compra.moeda }).format(compra.valorCentavos / 100)}</TableCell>
+                  <TableCell data-label="Data" className="whitespace-nowrap">{formatarData(compra.data)}</TableCell>
+                  <TableCell data-label="Descrição" className="whitespace-normal">{compra.descricao ?? "Compra no cartão"} {compra.pendente && <Badge variant="outline">Pendente</Badge>}</TableCell>
+                  <TableCell data-label="Cartão" className="whitespace-normal">{compra.cartao}</TableCell>
+                  <TableCell data-label="Valor" className="text-right tabular-nums whitespace-nowrap"><Dinheiro moeda={compra.moeda} centavos={compra.valorCentavos} /></TableCell>
                 </TableRow>)}</TableBody>
               </Table>
             </div>

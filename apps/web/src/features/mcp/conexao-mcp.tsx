@@ -1,11 +1,12 @@
 "use client";
 
 import type { ConsultaMcp } from "@financeiro/shared";
-import { CopyIcon } from "lucide-react";
+import { ClipboardCheckIcon, CopyIcon, LockKeyholeIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Cabecalho } from "@/components/cabecalho";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -47,18 +48,20 @@ export function ConexaoMcp({ enderecoConfigurado }: { enderecoConfigurado: strin
 
   return (
     <>
-      <Cabecalho titulo="Conexão MCP" descricao="Conecte um assistente para consultar seu Financeiro." />
+      <Cabecalho titulo="Conexão MCP" descricao="Configure um assistente para consultar o Financeiro.">
+        <Badge variant="secondary"><LockKeyholeIcon aria-hidden="true" /> Somente leitura</Badge>
+      </Cabecalho>
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <Card>
           <CardHeader>
-            <CardTitle>Configurar o cliente</CardTitle>
+            <CardTitle>Configuração do cliente</CardTitle>
             <CardDescription>Use Streamable HTTP em um cliente que aceite o cabeçalho Authorization.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4">
             {url ? (
               <div className="grid gap-2">
                 <Label htmlFor="mcp-endereco">URL do servidor</Label>
-                <div className="flex min-w-0 items-center gap-2">
+                <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
                   <Input id="mcp-endereco" ref={campo} value={url} readOnly spellCheck={false} className="min-w-0 font-mono" />
                   <Button variant="outline" onClick={() => void copiar(url, "URL")} aria-label="Copiar URL do servidor">
                     <CopyIcon aria-hidden="true" /> Copiar
@@ -78,16 +81,17 @@ export function ConexaoMcp({ enderecoConfigurado }: { enderecoConfigurado: strin
               <li>Conecte e confira a lista de ferramentas no cliente.</li>
             </ol>
             {url && (
-              <details className="rounded-lg border p-3 text-sm">
-                <summary className="cursor-pointer font-medium focus-visible:outline-2 focus-visible:outline-ring">Exemplo para clientes com mcpServers</summary>
+              <details className="min-w-0 rounded-xl bg-muted/50 px-3 text-sm">
+                <summary className="min-h-11 cursor-pointer py-3 font-medium">Exemplo para clientes com mcpServers</summary>
                 <p className="mt-3 text-muted-foreground">No seu cliente, substitua <code>{TOKEN_DE_EXEMPLO}</code> pela sua credencial.</p>
-                <pre className="my-3 overflow-x-auto rounded-md bg-muted p-3 text-xs">{exemplo}</pre>
+                <pre className="my-3 max-w-full overflow-x-auto rounded-lg bg-background-secondary p-3 text-xs" tabIndex={0} aria-label="Exemplo de configuração MCP">{exemplo}</pre>
                 <Button variant="outline" size="sm" onClick={() => void copiar(exemplo, "Configuração")}>
                   <CopyIcon aria-hidden="true" /> Copiar configuração
                 </Button>
+                <div className="h-3" />
               </details>
             )}
-            {feedback && <p role="status" className="text-xs text-muted-foreground">{feedback}</p>}
+            {feedback && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><ClipboardCheckIcon className="size-4 shrink-0" aria-hidden="true" />{feedback}</p>}
           </CardContent>
         </Card>
         <Card>

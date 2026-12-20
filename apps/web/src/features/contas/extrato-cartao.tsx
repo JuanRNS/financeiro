@@ -14,11 +14,6 @@ import { Dinheiro } from "@/components/valor";
 import { api } from "@/lib/api";
 import { formatarData } from "@/lib/formatos";
 
-function Valor({ centavos, moeda }: { centavos: number; moeda: string }) {
-  if (moeda === "BRL") return <Dinheiro centavos={centavos} />;
-  return <span className="valor">{new Intl.NumberFormat("pt-BR", { style: "currency", currency: moeda }).format(centavos / 100)}</span>;
-}
-
 export function ExtratoCartao({ id }: { id: string }) {
   const consulta = useQuery({
     queryKey: ["extrato-cartao", id],
@@ -47,7 +42,7 @@ export function ExtratoCartao({ id }: { id: string }) {
                 {faturas.length === 0 ? (
                   <div className="px-4 pb-4"><Vazio>Nenhuma fatura retornada pelo banco.</Vazio></div>
                 ) : (
-                  <Table>
+                  <Table responsivo aria-label="Faturas do cartão">
                     <TableHeader>
                       <TableRow>
                         <TableHead>Vencimento</TableHead>
@@ -58,9 +53,9 @@ export function ExtratoCartao({ id }: { id: string }) {
                     <TableBody>
                       {faturas.map((fatura) => (
                         <TableRow key={fatura.id}>
-                          <TableCell>{formatarData(fatura.vencimento)}</TableCell>
-                          <TableCell>{fatura.fechamento ? formatarData(fatura.fechamento) : "—"}</TableCell>
-                          <TableCell className="text-right"><Valor centavos={fatura.totalCentavos} moeda={fatura.moeda} /></TableCell>
+                          <TableCell data-label="Vencimento">{formatarData(fatura.vencimento)}</TableCell>
+                          <TableCell data-label="Fechamento">{fatura.fechamento ? formatarData(fatura.fechamento) : "—"}</TableCell>
+                          <TableCell data-label="Total da fatura" className="text-right"><Dinheiro centavos={fatura.totalCentavos} moeda={fatura.moeda} /></TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -74,7 +69,7 @@ export function ExtratoCartao({ id }: { id: string }) {
                 {gastos.length === 0 ? (
                   <div className="px-4 pb-4"><Vazio>Nenhum gasto retornado no período.</Vazio></div>
                 ) : (
-                  <Table>
+                  <Table responsivo aria-label="Gastos do cartão">
                     <TableHeader>
                       <TableRow>
                         <TableHead>Data</TableHead>
@@ -85,12 +80,12 @@ export function ExtratoCartao({ id }: { id: string }) {
                     <TableBody>
                       {gastos.map((gasto) => (
                         <TableRow key={gasto.id}>
-                          <TableCell>{formatarData(gasto.data)}</TableCell>
-                          <TableCell className="whitespace-normal">
+                          <TableCell data-label="Data">{formatarData(gasto.data)}</TableCell>
+                          <TableCell data-label="Descrição" className="whitespace-normal">
                             {gasto.descricao ?? "Gasto no cartão"}{" "}
                             {gasto.pendente && <Badge variant="outline">Pendente</Badge>}
                           </TableCell>
-                          <TableCell className="text-right"><Valor centavos={gasto.valorCentavos} moeda={gasto.moeda} /></TableCell>
+                          <TableCell data-label="Valor" className="text-right"><Dinheiro centavos={gasto.valorCentavos} moeda={gasto.moeda} /></TableCell>
                         </TableRow>
                       ))}
                     </TableBody>

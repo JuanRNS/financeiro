@@ -17,7 +17,7 @@ import { formatarData } from "@/lib/formatos";
 import { FormularioContrato, ROTULOS_CONTRATOS } from "./formulario-contrato";
 
 function Valor({ centavos }: { centavos: number | null }) {
-  return centavos === null ? "—" : <Dinheiro centavos={centavos} />;
+  return centavos == null ? <span className="text-muted-foreground">Indisponível</span> : <Dinheiro centavos={centavos} />;
 }
 
 export function Emprestimos() {
@@ -34,7 +34,7 @@ export function Emprestimos() {
       <Cabecalho titulo="Empréstimos e financiamentos">
         <Button onClick={() => setFormulario({ alvo: null })}><PlusIcon aria-hidden="true" /> Novo contrato</Button>
       </Cabecalho>
-      <div className="max-w-52">
+      <div className="max-w-xs">
         <CampoSelecao
           id="contratos-status"
           rotulo="Situação"
@@ -50,7 +50,7 @@ export function Emprestimos() {
         {(contratos) => contratos.length === 0 ? <Vazio>{mensagemVazia}</Vazio> : (
           <Card className="py-0">
             <CardContent className="px-0">
-              <Table>
+              <Table responsivo aria-label="Contratos de crédito">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Contrato</TableHead>
@@ -64,7 +64,7 @@ export function Emprestimos() {
                 <TableBody>
                   {contratos.map((contrato) => (
                     <TableRow key={contrato.id}>
-                      <TableCell className="min-w-52 whitespace-normal">
+                      <TableCell data-label="Contrato" className="min-w-52 whitespace-normal">
                         <div className="font-medium">{contrato.descricao}</div>
                         <div className="text-xs text-muted-foreground">
                           {contrato.instituicao} · {ROTULOS_CONTRATOS[contrato.tipo]}
@@ -75,11 +75,11 @@ export function Emprestimos() {
                           {contrato.dataQuitacao && <Badge variant="secondary">Quitação em {formatarData(contrato.dataQuitacao)}</Badge>}
                         </div>
                       </TableCell>
-                      <TableCell>{contrato.dataVencimento ? formatarData(contrato.dataVencimento) : "—"}</TableCell>
-                      <TableCell className="text-right"><Valor centavos={contrato.valorContratadoCentavos} /></TableCell>
-                      <TableCell className="text-right"><Valor centavos={contrato.saldoDevedorCentavos} /></TableCell>
-                      <TableCell className="text-right"><Valor centavos={contrato.proximaParcelaCentavos} /></TableCell>
-                      <TableCell className="text-right">
+                      <TableCell data-label="Vencimento final">{contrato.dataVencimento ? formatarData(contrato.dataVencimento) : "Indisponível"}</TableCell>
+                      <TableCell data-label="Valor contratado" className="text-right"><Valor centavos={contrato.valorContratadoCentavos} /></TableCell>
+                      <TableCell data-label="Saldo devedor" className="text-right font-semibold"><Valor centavos={contrato.saldoDevedorCentavos} /></TableCell>
+                      <TableCell data-label="Próxima parcela" className="text-right"><Valor centavos={contrato.proximaParcelaCentavos} /></TableCell>
+                      <TableCell data-label="Ações" className="text-right">
                         {contrato.origem === "manual" && (
                           <Button variant="ghost" size="sm" onClick={() => setFormulario({ alvo: contrato })}>Editar</Button>
                         )}

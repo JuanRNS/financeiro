@@ -1,9 +1,11 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { CheckIcon } from "lucide-react";
 import { Cabecalho } from "@/components/cabecalho";
 import { AlertaErro, Carregando, Vazio } from "@/components/estados";
+import { CampoTexto } from "@/components/campos";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -18,13 +20,13 @@ function Linha({ receita, contas, categorias }: { receita: Lancamento; contas: C
   const confirmar = useAcao(() => api.criar(`incomes/${receita.id}/confirm`));
   return (
     <TableRow>
-      <TableCell className="valor text-left">{formatarData(receita.dataCompra)}</TableCell>
-      <TableCell className="whitespace-normal">
+      <TableCell data-label="Data" className="valor text-left">{formatarData(receita.dataCompra)}</TableCell>
+      <TableCell data-label="Descrição" className="whitespace-normal">
         <span className="flex flex-wrap items-center gap-2 font-medium">
           {receita.descricao}
           {receita.recurrenceId && <Badge variant="outline">Recorrente</Badge>}
         </span>
-        <span className="text-xs text-muted-foreground">
+        <span className="block text-sm text-muted-foreground">
           {nomeDe(categorias, receita.categoryId)} · {nomeDe(contas, receita.accountId)}
         </span>
         {confirmar.error && (
@@ -33,10 +35,10 @@ function Linha({ receita, contas, categorias }: { receita: Lancamento; contas: C
           </span>
         )}
       </TableCell>
-      <TableCell className="text-right">
+      <TableCell data-label="Valor" className="text-right">
         <ValorLancamento centavos={receita.valorCentavos} tipo="receita" />
       </TableCell>
-      <TableCell className="text-right">
+      <TableCell data-label="Ações" className="text-right">
         <Button variant="outline" size="sm" disabled={confirmar.isPending} onClick={() => confirmar.mutate(undefined)}>
           <CheckIcon aria-hidden="true" />
           {confirmar.isPending ? "Marcando…" : "Marcar recebida"}
@@ -50,29 +52,35 @@ export function Receitas() {
   const contas = useContas();
   const categorias = useCategorias();
   const consulta = useQuery({ queryKey: chaves.receitas, queryFn: () => api.obter<Lancamento[]>("incomes?status=prevista") });
+  const [busca, setBusca] = useState("");
+  const visiveis = (consulta.data ?? []).filter((receita) => receita.descricao.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR").includes(busca.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR")));
 
   return (
     <>
       <Cabecalho titulo="Receitas previstas" descricao="Receitas futuras. Marque como recebida quando o dinheiro entrar na conta." />
       <AlertaErro erro={consulta.error ?? contas.error ?? categorias.error} />
+      {consulta.data && consulta.data.length > 0 && <section aria-label="Filtros de receitas" className="max-w-xl rounded-2xl bg-background-secondary p-4">
+        <CampoTexto id="buscar-receita" rotulo="Buscar descrição" type="search" value={busca} onChange={(evento) => setBusca(evento.target.value)} placeholder="Ex.: salário" autoComplete="off" />
+        {busca && <p className="mt-2 text-xs text-muted-foreground" role="status">{visiveis.length} receitas encontradas.</p>}
+      </section>}
       {!consulta.data || !contas.data || !categorias.data ? (
         !consulta.error && <Carregando />
-      ) : consulta.data.length === 0 ? (
+      ) : visiveis.length === 0 ? (
         <Vazio>Nenhuma receita prevista.</Vazio>
       ) : (
         <Card className="py-0">
           <CardContent className="px-0">
-            <Table>
+            <Table responsivo aria-label="Receitas previstas" role="table">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-28">Data</TableHead>
-                  <TableHead>Descrição</TableHead>
-                  <TableHead className="text-right">Valor</TableHead>
-                  <TableHead className="text-right"><span className="sr-only">Ações</span></TableHead>
+                  <TableHead scope="col" className="w-28">Data</TableHead>
+                  <TableHead scope="col">Descrição</TableHead>
+                  <TableHead scope="col" className="text-right">Valor</TableHead>
+                  <TableHead scope="col" className="text-right"><span className="sr-only">Ações</span></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {consulta.data.map((receita) => (
+                {visiveis.map((receita) => (
                   <Linha key={receita.id} receita={receita} contas={contas.data} categorias={categorias.data} />
                 ))}
               </TableBody>

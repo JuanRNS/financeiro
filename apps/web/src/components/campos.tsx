@@ -1,4 +1,7 @@
+"use client";
+
 import type { ComponentProps, ReactNode } from "react";
+import { usePrivacidade } from "@/components/preferencias/preferencias";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -21,7 +24,7 @@ function Envoltorio({ id, rotulo, erro, dica, children }: Base & { children: Rea
         </p>
       )}
       {erro && (
-        <p id={`${id}-erro`} className="text-xs font-medium text-destructive">
+        <p id={`${id}-erro`} role="alert" className="text-sm font-medium text-destructive">
           {erro}
         </p>
       )}
@@ -47,7 +50,8 @@ export function CampoTexto({ id, rotulo, erro, dica, ...resto }: PropsTexto) {
 
 /** Valor em reais: aceita "120,50", "1.234,56" e "R$ 10". */
 export function CampoValor(props: PropsTexto) {
-  return <CampoTexto inputMode="decimal" autoComplete="off" placeholder="0,00" {...props} />;
+  const oculto = usePrivacidade();
+  return <CampoTexto inputMode="decimal" autoComplete="off" placeholder="0,00" {...props} type={oculto ? "password" : props.type} />;
 }
 
 export interface Opcao {

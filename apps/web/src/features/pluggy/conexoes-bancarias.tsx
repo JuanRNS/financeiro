@@ -195,7 +195,7 @@ export function ConexoesBancarias() {
         ) : (
           <Card className="py-0">
             <CardContent className="px-0">
-              <Table>
+              <Table responsivo aria-label="Instituições conectadas">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Instituição</TableHead>
@@ -211,13 +211,13 @@ export function ConexoesBancarias() {
                 <TableBody>
                   {conexoes.map((conexao) => (
                     <TableRow key={conexao.itemId}>
-                      <TableCell className="font-medium">{conexao.instituicao}</TableCell>
-                      <TableCell>
+                      <TableCell data-label="Instituição" className="font-medium">{conexao.instituicao}</TableCell>
+                      <TableCell data-label="Situação">
                         <Badge variant={conexao.status === "UPDATED" ? "secondary" : "outline"}>
                           {ESTADO_CONEXAO[conexao.status] ?? "Situação não identificada"}
                         </Badge>
                       </TableCell>
-                      <TableCell colSpan={2}>
+                      <TableCell data-label="Consentimento até" colSpan={2}>
                         {conexao.consentimentoAte ? formatarData(conexao.consentimentoAte.slice(0, 10)) : "—"}
                       </TableCell>
                     </TableRow>

@@ -194,6 +194,8 @@ Restaure sempre em um banco **vazio**. Use o arquivo mais recente (ou o que pref
 
 ## Desenvolvimento
 
+Para trabalhar na interface, consulte o [Design System](docs/ui-refactor/01-design-system.md) e os [padrões de componentes](docs/ui-refactor/02-componentes.md).
+
 ```bash
 bun install
 bun test              # usa o banco de teste (financeiro_test), separado do real; o db precisa estar de pé

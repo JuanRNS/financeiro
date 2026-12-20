@@ -1,0 +1,378 @@
+{
+  "matriz": {
+    "escuro": [
+      {
+        "nome": "painel",
+        "rota": "/",
+        "titulo": "Painel",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "movimentos",
+        "rota": "/lancamentos",
+        "titulo": "Lançamentos",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "receitas",
+        "rota": "/receitas",
+        "titulo": "Receitas previstas",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "faturas",
+        "rota": "/faturas",
+        "titulo": "Faturas",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "fatura",
+        "rota": "/faturas/11111111-1111-4111-8111-000000000008",
+        "titulo": "Cartão Horizonte · Dezembro de 2026",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "fatura-paga",
+        "rota": "/faturas/11111111-1111-4111-8111-000000000010",
+        "titulo": "Cartão Horizonte · Novembro de 2026",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "compras",
+        "rota": "/compras",
+        "titulo": "Compras",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "parcelamentos",
+        "rota": "/parcelamentos",
+        "titulo": "Parcelamentos",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "emprestimos",
+        "rota": "/emprestimos",
+        "titulo": "Empréstimos e financiamentos",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "recorrencias",
+        "rota": "/recorrencias",
+        "titulo": "Recorrências",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "contas",
+        "rota": "/contas",
+        "titulo": "Contas e cartões",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "extrato",
+        "rota": "/contas/11111111-1111-4111-8111-000000000003/extrato",
+        "titulo": "Cartão Horizonte",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "categorias",
+        "rota": "/categorias",
+        "titulo": "Categorias",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "pluggy",
+        "rota": "/pluggy",
+        "titulo": "Conexões bancárias",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "faturas-pluggy",
+        "rota": "/pluggy/faturas",
+        "titulo": "Faturas da Pluggy",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "mcp",
+        "rota": "/mcp",
+        "titulo": "Conexão MCP",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "login",
+        "rota": "/login",
+        "titulo": "Financeiro",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "alias-contas",
+        "rota": "/pluggy",
+        "titulo": "Conexões bancárias",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      },
+      {
+        "nome": "alias-faturas",
+        "rota": "/pluggy/faturas",
+        "titulo": "Faturas da Pluggy",
+        "overflow": [],
+        "scrollInterno": [],
+        "erros": []
+      }
+    ],
+    "claro": [
+      {
+        "nome": "painel",
+        "overflow": [],
+        "erros": [],
+        "tema": "light"
+      },
+      {
+        "nome": "movimentos",
+        "overflow": [],
+        "erros": [],
+        "tema": "light"
+      },
+      {
+        "nome": "receitas",
+        "overflow": [],
+        "erros": [],
+        "tema": "light"
+      },
+      {
+        "nome": "faturas",
+        "overflow": [],
+        "erros": [],
+        "tema": "light"
+      },
+      {
+        "nome": "fatura",
+        "overflow": [],
+        "erros": [],
+        "tema": "light"
+      },
+      {
+        "nome": "fatura-paga",
+        "overflow": [],
+        "erros": [],
+        "tema": "light"
+      },
+      {
+        "nome": "compras",
+        "overflow": [],
+        "erros": [],
+        "tema": "light"
+      },
+      {
+        "nome": "parcelamentos",
+        "overflow": [],
+        "erros": [],
+        "tema": "light"
+      },
+      {
+        "nome": "emprestimos",
+        "overflow": [],
+        "erros": [],
+        "tema": "light"
+      },
+      {
+        "nome": "recorrencias",
+        "overflow": [],
+        "erros": [],
+        "tema": "light"
+      },
+      {
+        "nome": "contas",
+        "overflow": [],
+        "erros": [],
+        "tema": "light"
+      },
+      {
+        "nome": "extrato",
+        "overflow": [],
+        "erros": [],
+        "tema": "light"
+      },
+      {
+        "nome": "categorias",
+        "overflow": [],
+        "erros": [],
+        "tema": "light"
+      },
+      {
+        "nome": "pluggy",
+        "overflow": [],
+        "erros": [],
+        "tema": "light"
+      },
+      {
+        "nome": "faturas-pluggy",
+        "overflow": [],
+        "erros": [],
+        "tema": "light"
+      },
+      {
+        "nome": "mcp",
+        "overflow": [],
+        "erros": [],
+        "tema": "light"
+      },
+      {
+        "nome": "login",
+        "overflow": [],
+        "erros": [],
+        "tema": "light"
+      }
+    ]
+  },
+  "fluxos": {
+    "resultados": [
+      {
+        "nome": "Sessão negada e autenticação simulada com MFA",
+        "ok": true
+      },
+      {
+        "nome": "Tema, realce, privacidade e persistência",
+        "ok": true
+      },
+      {
+        "nome": "Competência preservada na URL",
+        "ok": true
+      },
+      {
+        "nome": "Adicionar abre formulário, confirma descarte e restaura foco",
+        "ok": true
+      },
+      {
+        "nome": "Filtro local e lançamento de transferência em API simulada",
+        "ok": true
+      },
+      {
+        "nome": "Confirmação de recebimento simulada",
+        "ok": true
+      },
+      {
+        "nome": "Pagamento simulado preserva fluxo e apresenta valor",
+        "ok": true
+      },
+      {
+        "nome": "Vazio, carregamento e erro sintéticos",
+        "ok": true
+      },
+      {
+        "nome": "Mais, notificações e navegação por teclado",
+        "ok": true
+      }
+    ],
+    "erros": [],
+    "mutacoes": [
+      {
+        "endpoint": "auth/login",
+        "metodo": "POST",
+        "campos": [
+          "email",
+          "senha"
+        ]
+      },
+      {
+        "endpoint": "auth/totp/verificar",
+        "metodo": "POST",
+        "campos": [
+          "codigo"
+        ]
+      },
+      {
+        "endpoint": "transactions",
+        "metodo": "POST",
+        "campos": [
+          "tipo",
+          "accountId",
+          "valorCentavos",
+          "descricao",
+          "dataCompra",
+          "contaDestinoId"
+        ]
+      },
+      {
+        "endpoint": "incomes/11111111-1111-4111-8111-000000000012/confirm",
+        "metodo": "POST",
+        "campos": []
+      },
+      {
+        "endpoint": "invoices/11111111-1111-4111-8111-000000000008/pay",
+        "metodo": "POST",
+        "campos": [
+          "contaOrigemId",
+          "data"
+        ]
+      }
+    ]
+  },
+  "modulos": {
+    "resultados": [
+      {
+        "nome": "Ordenação mobile, página seguinte, valor elevado e busca em lista longa",
+        "ok": true
+      },
+      {
+        "nome": "Editar descrição e cancelar lançamento em rotas originais",
+        "ok": true
+      },
+      {
+        "nome": "Antecipar parcela com aviso de valor e ID selecionado",
+        "ok": true
+      },
+      {
+        "nome": "Reativar conta e editar categoria",
+        "ok": true
+      },
+      {
+        "nome": "Empréstimo indisponível e cancelamento de recorrência",
+        "ok": true
+      },
+      {
+        "nome": "Pluggy importa por Item ID, consulta faturas e mantém vínculo sem rede externa",
+        "ok": true
+      },
+      {
+        "nome": "MCP expõe exemplo sem credencial real e o botão Copiar",
+        "ok": true
+      }
+    ],
+    "erros": []
+  }
+}

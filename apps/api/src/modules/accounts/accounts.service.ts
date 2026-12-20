@@ -11,10 +11,10 @@ const COM_CARTAO = { creditCard: true } as const;
 export class AccountsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async listar(): Promise<ContaResposta[]> {
+  async listar(opcoes?: { saldo: "local" }): Promise<ContaResposta[]> {
     const userId = await usuarioAtualId(this.prisma);
     const contas = await this.prisma.account.findMany({ where: { userId }, include: COM_CARTAO, orderBy: { createdAt: "asc" } });
-    return Promise.all(contas.map((conta) => this.responder(conta)));
+    return Promise.all(contas.map((conta) => this.responder(conta, opcoes?.saldo === "local")));
   }
 
   async criar(dados: ContaCriar): Promise<ContaResposta> {
@@ -92,9 +92,11 @@ export class AccountsService {
     return saldoInicial + soma("receita") - soma("gasto") - soma("transferencia") + (entradas._sum.valorCentavos ?? 0);
   }
 
-  private async responder(conta: ContaComCartao): Promise<ContaResposta> {
+  private async responder(conta: ContaComCartao, saldoLocal = false): Promise<ContaResposta> {
     if (conta.tipo === "cartao") return paraContaResposta(conta, undefined);
-    const saldo = conta.pluggyContaId ? conta.saldoPluggyCentavos ?? undefined : await this.saldoLocal(conta.id, conta.saldoInicial);
-    return paraContaResposta(conta, saldo);
+    const saldo = !saldoLocal && conta.pluggyContaId
+      ? conta.saldoPluggyCentavos ?? undefined
+      : await this.saldoLocal(conta.id, conta.saldoInicial);
+    return paraContaResposta(conta, saldo, saldoLocal);
   }
 }

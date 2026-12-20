@@ -23,7 +23,7 @@ export interface ContaResposta {
 export type ContaComCartao = Account & { creditCard: CreditCard | null };
 
 /** Cartão traz `cartao`; as demais contas trazem `saldoCentavos`. */
-export function paraContaResposta(conta: ContaComCartao, saldoCentavos: number | undefined): ContaResposta {
+export function paraContaResposta(conta: ContaComCartao, saldoCentavos: number | undefined, saldoLocal = false): ContaResposta {
   const resposta: ContaResposta = {
     id: conta.id,
     nome: conta.nome,
@@ -39,7 +39,7 @@ export function paraContaResposta(conta: ContaComCartao, saldoCentavos: number |
     };
   }
   if (saldoCentavos !== undefined) resposta.saldoCentavos = saldoCentavos;
-  if (conta.pluggyContaId) {
+  if (conta.pluggyContaId && !saldoLocal) {
     resposta.saldoOrigem = "pluggy";
     if (conta.saldoPluggyAtualizadoEm) resposta.saldoAtualizadoEm = conta.saldoPluggyAtualizadoEm.toISOString();
   }

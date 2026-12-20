@@ -46,13 +46,11 @@ export class McpLeituraController {
               categorias: limitar(p.gastosPorCategoria.map(({ categoria, totalCentavos }) => ({ categoria, totalCentavos }))) };
           }
           case "consultar_saldos": {
-            const contas = (await this.contas.listar()).filter(c => c.ativo);
-            return { saldoLocalConfirmado: contas.every(c => c.saldoOrigem !== "pluggy"), contas: limitar(contas.map(c => ({
+            const contas = (await this.contas.listar({ saldo: "local" })).filter(c => c.ativo);
+            return { saldoLocalConfirmado: true, contas: limitar(contas.map(c => ({
               nome: c.nome, tipo: c.tipo,
               ...(c.cartao ? { limiteContratadoCentavos: c.cartao.limiteCentavos, diaFechamento: c.cartao.diaFechamento, diaVencimento: c.cartao.diaVencimento }
-                : { saldoCentavos: c.saldoCentavos, ...(c.saldoOrigem && {
-                  saldoOrigem: c.saldoOrigem, saldoAtualizadoEm: c.saldoAtualizadoEm,
-                }) }),
+                : { saldoCentavos: c.saldoCentavos }),
             }))) };
           }
           case "consultar_faturas": {

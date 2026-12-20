@@ -110,6 +110,9 @@ test("conta Pluggy mostra o saldo disponível do banco sem subtrair os lançamen
   const externo = { id: "conta-externa", name: "Conta digital", type: "BANK", currencyCode: "BRL" };
   expect(await guardarSaldos(prisma, userId, [{ ...externo, balance: 0, updatedAt: "2026-12-19T21:22:07.575Z" }])).toBe(1);
   expect(await contas.saldoCentavos(conta.id)).toBe(0);
+  const [local] = await contas.listar({ saldo: "local" });
+  expect(local?.saldoCentavos).toBe(-845814);
+  expect(local?.saldoOrigem).toBeUndefined();
   expect((await contas.listar())[0]).toMatchObject({
     saldoCentavos: 0, saldoOrigem: "pluggy", saldoAtualizadoEm: "2026-12-19T21:22:07.575Z",
   });

@@ -5,6 +5,9 @@ import { ZodPipe } from "../../common/zod.pipe";
 import { Publico } from "../../common/publico";
 import { AuthService, COOKIE_SESSAO, cookieDaSessao, lerSessao, limparCookie } from "./auth.service";
 
+import { COOKIE_DESAFIO_GOOGLE, configuracaoGoogle, cookieDesafioGoogle, novoDesafioGoogle } from "./login-google";
+
+const credencialGoogle = z.object({ credential: z.string().min(1).max(8192) });
 const credenciais = z.object({ email: z.email().trim().toLowerCase(), senha: z.string().min(1) });
 const cadastro = z.object({ nome: z.string().trim().min(1).max(100), email: z.email().trim().toLowerCase(), senha: z.string().min(12).max(128) });
 const codigoSchema = z.object({ codigo: z.string().regex(/^\d{6}$/) });
@@ -38,6 +41,29 @@ export class AuthController {
     const resultado = await this.auth.login(body.email, body.senha);
     res.setHeader("Set-Cookie", cookieDaSessao(resultado.token, seguro(req), 600));
     return { etapa: resultado.etapa };
+  }
+
+  @Post("google/preparar")
+  @Publico()
+  async prepararGoogle(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const config = configuracaoGoogle();
+    res.setHeader("Cache-Control", "no-store");
+    if (!config) return { clientId: null };
+    const { nonce, token } = await novoDesafioGoogle();
+    res.setHeader("Set-Cookie", cookieDesafioGoogle(token, seguro(req)));
+    return { clientId: config.clientId, nonce };
+  }
+
+  @Post("google")
+  @Publico()
+  async google(@Body(new ZodPipe(credencialGoogle)) body: z.infer<typeof credencialGoogle>, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const desafio = req.headers.cookie?.split(";").map((item) => item.trim())
+      .find((item) => item.startsWith(`${COOKIE_DESAFIO_GOOGLE}=`))?.slice(COOKIE_DESAFIO_GOOGLE.length + 1);
+    const token = await this.auth.entrarComGoogle(body.credential, desafio);
+    const cookieSeguro = seguro(req);
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Set-Cookie", [cookieDaSessao(token, cookieSeguro, 600), cookieDesafioGoogle("", cookieSeguro, 0)]);
+    return { etapa: "verificacao" as const };
   }
 
   @Post("totp/iniciar")

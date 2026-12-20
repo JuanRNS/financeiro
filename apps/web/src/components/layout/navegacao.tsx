@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "cn";
+import { Marca } from "./marca";
 import {
   ArrowLeftRightIcon, CableIcon, CalendarSyncIcon, CreditCardIcon, EllipsisIcon,
   HandCoinsIcon, LandmarkIcon, LayoutDashboardIcon, LogOutIcon, PlugIcon, PlusIcon,
@@ -97,9 +98,8 @@ function GruposNavegacao({ grupos, aoNavegar }: { grupos: typeof GRUPOS; aoNaveg
 export function BarraLateral() {
   return (
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r bg-background-secondary lg:flex">
-      <Link href="/" className="mx-3 my-3 flex min-h-12 shrink-0 items-center gap-3 rounded-lg px-3">
-        <span className="grid size-9 place-items-center rounded-xl bg-primary text-sm font-bold text-primary-foreground" aria-hidden="true">F</span>
-        <span className="font-semibold tracking-tight">Financeiro</span>
+      <Link href="/" aria-label="Financeiro, painel" className="mx-3 my-3 flex min-h-12 shrink-0 items-center rounded-lg px-3">
+        <Marca alt="" className="w-40" />
       </Link>
       <nav aria-label="Principal" className="grid min-h-0 content-start gap-4 overflow-y-auto px-3 py-2">
         <GruposNavegacao grupos={GRUPOS} />

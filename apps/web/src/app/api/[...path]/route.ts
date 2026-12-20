@@ -1,4 +1,5 @@
 // Proxy do navegador para a API: a chave só existe no servidor do Next.
+import { acessoOpcional } from "@/lib/acesso-opcional";
 import { hostsPermitidos } from "./hosts-permitidos";
 
 interface Contexto {
@@ -65,12 +66,24 @@ async function repassar(requisicao: Request, { params }: Contexto): Promise<Resp
   if (recusa) return recusa;
 
   const destino =`${apiUrl}/api/${path.map(encodeURIComponent).join("/")}${new URL(requisicao.url).search}`;
+  if (path[0]?.toLowerCase() === "auth") {
+    const acao = path[1]?.toLowerCase();
+    const { googleAtivo, cadastroAtivo } = acessoOpcional();
+    if ((acao === "google" && !googleAtivo) || (acao === "bootstrap" && !cadastroAtivo)) {
+      return erro(404, "rota não encontrada");
+    }
+  }
+
   const cabecalhos = new Headers({ "x-api-key": chave });
   const cookie = requisicao.headers.get("cookie");
   if (cookie) cabecalhos.set("cookie", cookie);
   cabecalhos.set("x-forwarded-proto", new URL(requisicao.url).protocol.slice(0, -1));
   const tipoConteudo = requisicao.headers.get("content-type");
   if (tipoConteudo) cabecalhos.set("content-type", tipoConteudo);
+  if (requisicao.method === "POST" && path.length === 2 && path[0] === "auth" && path[1] === "bootstrap") {
+    const token = requisicao.headers.get("x-bootstrap-token");
+    if (token) cabecalhos.set("x-bootstrap-token", token);
+  }
 
   let resposta: Response;
   try {

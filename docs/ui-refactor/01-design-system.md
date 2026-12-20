@@ -54,3 +54,7 @@ Use `--motion-fast` (120 ms), `--motion-base` (180 ms) e `--motion-panel` (240 m
 ## Verificação
 
 Capture telas sintéticas em tema claro e escuro nas larguras 320, 390, 768, 1024, 1440 e 1920 px. Inspecione foco de teclado, zoom de 200%, movimento reduzido, overflow e valores monetários extensos. Validações automatizadas executadas pelo agente principal são registradas em `04-progresso.md` e `05-validacao.md`.
+
+## Marca
+
+O logotipo fornecido em `Financeiro-marca.zip` aparece no login e na navegação. Use o componente `Marca` para selecionar a versão clara ou escura conforme o tema ativo. Os SVGs ficam em `apps/web/public/marca/`. O favicon usa o desenho original e os ícones instaláveis usam o símbolo sobre o fundo do tema inicial. O ícone maskable reserva margem para as máscaras do sistema.

@@ -77,6 +77,18 @@ Na subida, a API aplica as migrações do banco e roda um **seed automático** (
 
 Nada disso é definitivo: na tela **Contas** você ajusta nomes, **saldo inicial** e os **dias de fechamento e vencimento** do cartão para a sua realidade; em **Categorias**, o que quiser. Mudar os dias do cartão só vale para faturas criadas dali em diante.
 
+
+### Acesso opcional com Google
+
+O botão fica visível e desabilitado até a ativação. Passe `WEB_LOGIN_GOOGLE_ATIVO=true` ao processo da web para habilitá-lo. O cadastro pela tela também começa desabilitado e pode ser habilitado com `WEB_CADASTRO_INICIAL_ATIVO=true` no processo da web durante a configuração da primeira conta.
+
+1. No Google Cloud, crie um cliente OAuth do tipo **Aplicativo da Web** e inclua cada origem usada para acessar o Financeiro em **Origens JavaScript autorizadas**, com protocolo e porta quando houver. Exemplos locais são `http://localhost:3100` e `http://127.0.0.1:3198`. Para produção, cadastre a origem HTTPS atual. Se usar uma porta local fora da configuração padrão, acrescente também o host com essa porta à lista `WEB_HOSTS_PERMITIDOS`. O widget usa o modo popup com callback JavaScript. [Configuração do Google Identity Services](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
+2. No `.env` da API, configure `GOOGLE_CLIENT_ID` com o ID do cliente e `GOOGLE_OWNER_SUB` com o identificador `sub` da conta Google autorizada. Obtenha esse identificador em uma sessão OpenID Connect da própria conta, pela resposta de identidade do Google. Use o identificador estável e mantenha o token de identidade fora da configuração e dos logs. [Identidade da conta no OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect#obtainuserinfo)
+3. Reinicie a API para aplicar a configuração. A conta dona precisa ter concluído o cadastro inicial com e-mail, senha e autenticador. O botão oficial aparece na tela de login quando a configuração está presente. Após escolher a conta Google autorizada, informe o código do autenticador do Financeiro.
+
+A API valida assinatura, emissor, destinatário, validade e o nonce da credencial. A entrada com Google cria somente a sessão pendente que o Financeiro já usa antes da confirmação do autenticador. O usuário continua podendo acessar com e-mail e senha. [Validação de ID tokens do Google](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)
+
+
 ## Uso diário
 
 ### Bot do Telegram

@@ -18,12 +18,12 @@ function mensagemDoCorpo(corpo: unknown, status: number): string {
   return `erro inesperado (HTTP ${status})`;
 }
 
-async function requisitar(metodo: Metodo, caminho: string, corpo?: unknown): Promise<Response> {
+async function requisitar(metodo: Metodo, caminho: string, corpo?: unknown, adicionais?: Record<string, string>): Promise<Response> {
   let resposta: Response;
   try {
     resposta = await fetch(`/api/${caminho}`, {
       method: metodo,
-      headers: corpo === undefined ? undefined : { "content-type": "application/json" },
+      headers: corpo === undefined ? adicionais : { "content-type": "application/json", ...adicionais },
       body: corpo === undefined ? undefined : JSON.stringify(corpo),
       cache: "no-store",
     });
@@ -49,6 +49,9 @@ export const api = {
   cancelar: <T>(caminho: string) => json<T>("DELETE", caminho),
   excluir: async (caminho: string): Promise<void> => {
     await requisitar("DELETE", caminho);
+  },
+  cadastrarPrimeiraConta: async (conta: { nome: string; email: string; senha: string }, token: string): Promise<void> => {
+    await requisitar("POST", "auth/bootstrap", conta, { "x-bootstrap-token": token });
   },
 };
 

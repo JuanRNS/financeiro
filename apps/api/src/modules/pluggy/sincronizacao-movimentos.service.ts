@@ -10,6 +10,7 @@ import { paraDate } from "../transactions/datas";
 import { SincronizacaoCreditoService } from "../loans/sincronizacao-credito.service";
 import { itensConfigurados } from "./itens-configurados";
 import { PreviaSincronizacaoService } from "./previa-sincronizacao.service";
+import { guardarSaldos, saldoInformado } from "./saldos-pluggy.service";
 import type { MovimentoClassificado } from "./classificar-movimentos";
 
 const dataISO = z.iso.date();
@@ -56,6 +57,7 @@ export class SincronizacaoMovimentosService {
     const itens = await itensConfigurados(this.prisma, userId);
     if (virada) itens.delete(virada.excluirItemDaColeta);
     const coleta = await this.previa.coletar(inicio, itens, true);
+    if (!virada) await guardarSaldos(this.prisma, userId, coleta.contasBancarias);
     if (coleta.resumo.falhas || coleta.resumo.conexoesSemContas || !coleta.origemPorConta.size) {
       return { lancados: 0, pendentes: 0, falhas: coleta.resumo.falhas + coleta.resumo.conexoesSemContas, coletaIncompleta: true };
     }
@@ -173,7 +175,7 @@ export class SincronizacaoMovimentosService {
       }
       if (!cabeNoBanco(saldoInicial)) continue;
       const nome = `${instituicao} · ${conta.name} · ${id.slice(-8)}`;
-      const salva = await tx.account.create({ data: { userId, tipo: "corrente", nome, pluggyContaId: id, saldoInicial } });
+      const salva = await tx.account.create({ data: { userId, tipo: "corrente", nome, pluggyContaId: id, saldoInicial, ...saldoInformado(conta) } });
       contas.set(id, salva.id);
     }
     return contas;

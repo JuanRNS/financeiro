@@ -7,6 +7,7 @@ import { TEMPO_PREPARO_MS, criarUsuario, limparBanco, prepararBanco } from "../.
 import { PrismaModule } from "../../common/prisma.module";
 import { PrismaService } from "../../common/prisma.service";
 import { RelogioModule } from "../../common/relogio.module";
+import { guardarSaldos } from "../pluggy/saldos-pluggy.service";
 import { AccountsModule } from "./accounts.module";
 import { AccountsService } from "./accounts.service";
 
@@ -93,4 +94,32 @@ test("atualizar saldo inicial recalcula o saldo; cartão responde 400", async ()
   const erro = await contas.atualizar(cartao.id, { saldoInicialCentavos: 100 }).catch((e: unknown) => e);
   expect(erro).toBeInstanceOf(BadRequestException);
   expect((erro as BadRequestException).message).toBe("Cartão não tem saldo inicial");
+});
+
+test("conta Pluggy mostra o saldo disponível do banco sem subtrair os lançamentos locais", async () => {
+  const conta = await prisma.account.create({
+    data: { userId, nome: "Conta digital", tipo: "corrente", pluggyContaId: "conta-externa", saldoInicial: -740000 },
+  });
+  await prisma.transaction.create({
+    data: { userId, accountId: conta.id, tipo: "gasto", valorCentavos: 105814, descricao: "Saída importada",
+      dataCompra: new Date("2026-11-10"), mesCompetencia: "2026-11", status: "confirmada", origem: "pluggy" },
+  });
+  expect((await contas.listar())[0]).toMatchObject({ saldoOrigem: "pluggy" });
+  expect(await contas.saldoCentavos(conta.id)).toBeUndefined();
+
+  const externo = { id: "conta-externa", name: "Conta digital", type: "BANK", currencyCode: "BRL" };
+  expect(await guardarSaldos(prisma, userId, [{ ...externo, balance: 0, updatedAt: "2026-12-19T21:22:07.575Z" }])).toBe(1);
+  expect(await contas.saldoCentavos(conta.id)).toBe(0);
+  expect((await contas.listar())[0]).toMatchObject({
+    saldoCentavos: 0, saldoOrigem: "pluggy", saldoAtualizadoEm: "2026-12-19T21:22:07.575Z",
+  });
+  expect(await guardarSaldos(prisma, userId, [
+    { ...externo, balance: 49, updatedAt: "2026-12-18T15:00:00Z" },
+    { ...externo, balance: null, updatedAt: "2026-12-20T15:00:00Z" },
+    { ...externo, balance: 20, currencyCode: "USD", updatedAt: "2026-12-20T15:00:00Z" },
+  ])).toBe(0);
+  expect(await contas.saldoCentavos(conta.id)).toBe(0);
+  expect(await guardarSaldos(prisma, userId, [{ ...externo, balance: 123.45, updatedAt: "2026-12-20T17:32:00Z" }])).toBe(1);
+  expect(await contas.saldoCentavos(conta.id)).toBe(12345);
+  expect(await prisma.transaction.count({ where: { accountId: conta.id } })).toBe(1);
 });

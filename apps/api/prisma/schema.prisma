@@ -93,7 +93,9 @@ model Account {
   nome         String
   tipo         TipoConta
   saldoInicial Int       @default(0) @map("saldo_inicial")
-  pluggyContaId String?  @unique @map("pluggy_conta_id")
+  pluggyContaId            String?   @unique @map("pluggy_conta_id")
+  saldoPluggyCentavos      Int?      @map("saldo_pluggy_centavos")
+  saldoPluggyAtualizadoEm  DateTime? @map("saldo_pluggy_atualizado_em")
   ativo        Boolean   @default(true)
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")

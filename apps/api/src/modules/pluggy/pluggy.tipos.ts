@@ -15,6 +15,7 @@ export const pluggyContaSchema = z.object({
   type: z.string(),
   subtype: z.string().nullish(),
   balance: z.number().nullish(),
+  updatedAt: z.string().nullish(),
   currencyCode: z.string().nullish(),
   creditData: z.object({
     creditLimit: z.number().nullish(),

@@ -1,6 +1,6 @@
 "use client";
 
-import { PlusIcon } from "lucide-react";
+import { PlusIcon, RefreshCwIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { AcoesRegistro } from "@/components/acoes-registro";
@@ -16,6 +16,10 @@ import { api } from "@/lib/api";
 import { useAcao, useContas } from "@/lib/consultas";
 import type { Conta } from "@/lib/tipos";
 import { FormularioConta, ROTULO_TIPO_CONTA } from "./formulario-conta";
+
+const DATA_SALDO = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+});
 
 type Formulario = { alvo: Conta | null } | null;
 
@@ -60,6 +64,7 @@ function Nome({ conta }: { conta: Conta }) {
 
 export function Contas() {
   const consulta = useContas();
+  const atualizarSaldos = useAcao(() => api.criar<{ atualizados: number; falhas: number }>("pluggy/saldos/atualizar"));
   const [formulario, setFormulario] = useState<Formulario>(null);
 
   return (
@@ -77,10 +82,27 @@ export function Contas() {
           return (
             <div className="grid gap-6">
               <Card className="pb-0">
-                <CardHeader>
-                  <CardTitle>Contas bancárias</CardTitle>
-                  <p className="text-sm text-muted-foreground">Inclui contas correntes, carteiras e benefícios.</p>
+                <CardHeader className="flex flex-wrap justify-between gap-3">
+                  <div className="grid gap-1">
+                    <CardTitle>Contas bancárias</CardTitle>
+                    <p className="text-sm text-muted-foreground">Inclui contas correntes, carteiras e benefícios.</p>
+                  </div>
+                  {comuns.some((conta) => conta.ativo && conta.saldoOrigem === "pluggy") && (
+                    <Button variant="outline" size="sm" disabled={atualizarSaldos.isPending} onClick={() => atualizarSaldos.mutate()}>
+                      <RefreshCwIcon aria-hidden="true" /> {atualizarSaldos.isPending ? "Consultando…" : "Consultar saldos na Pluggy"}
+                    </Button>
+                  )}
                 </CardHeader>
+                {(atualizarSaldos.error || atualizarSaldos.data) && (
+                  <div className="px-5">
+                    <AlertaErro erro={atualizarSaldos.error} />
+                    {atualizarSaldos.data && (
+                      <p role="status" className="text-sm text-muted-foreground">
+                        Saldos recebidos: {atualizarSaldos.data.atualizados}. Conexões com falha: {atualizarSaldos.data.falhas}.
+                      </p>
+                    )}
+                  </div>
+                )}
                 <CardContent className="px-0">
                   {comuns.length === 0 ? (
                     <div className="px-4 pb-4"><Vazio>Nenhuma conta cadastrada.</Vazio></div>
@@ -103,7 +125,17 @@ export function Contas() {
                               {conta.saldoCentavos == null ? (
                                 <span className="text-sm text-muted-foreground">Indisponível</span>
                               ) : (
-                                <Dinheiro centavos={conta.saldoCentavos} className={conta.saldoCentavos < 0 ? "text-gasto" : undefined} />
+                                <div>
+                                  <Dinheiro centavos={conta.saldoCentavos} className={conta.saldoCentavos < 0 ? "text-gasto" : undefined} />
+                                  {conta.saldoOrigem === "pluggy" && (
+                                    <p className="text-xs text-muted-foreground">
+                                      Saldo disponível via Pluggy
+                                      {conta.saldoAtualizadoEm && (
+                                        <> · <time dateTime={conta.saldoAtualizadoEm}>{DATA_SALDO.format(new Date(conta.saldoAtualizadoEm))}</time></>
+                                      )}
+                                    </p>
+                                  )}
+                                </div>
                               )}
                             </TableCell>
                             <TableCell data-label="Ações" className="text-right"><Acoes conta={conta} aoEditar={() => setFormulario({ alvo: conta })} /></TableCell>

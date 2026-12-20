@@ -68,10 +68,15 @@ export class AccountsService {
     return this.responder(conta);
   }
 
-  /** Saldo inicial + receitas − gastos − transferências que saem + transferências que entram, só confirmados. */
-  async saldoCentavos(accountId: string): Promise<number> {
-    const conta = await this.prisma.account.findUnique({ where: { id: accountId }, select: { saldoInicial: true } });
+  async saldoCentavos(accountId: string): Promise<number | undefined> {
+    const conta = await this.prisma.account.findUnique({
+      where: { id: accountId }, select: { pluggyContaId: true, saldoPluggyCentavos: true, saldoInicial: true },
+    });
     if (!conta) throw new NotFoundException("conta não encontrada");
+    return conta.pluggyContaId ? conta.saldoPluggyCentavos ?? undefined : this.saldoLocal(accountId, conta.saldoInicial);
+  }
+
+  private async saldoLocal(accountId: string, saldoInicial: number): Promise<number> {
     const [saidasEReceitas, entradas] = await Promise.all([
       this.prisma.transaction.groupBy({
         by: ["tipo"],
@@ -84,10 +89,12 @@ export class AccountsService {
       }),
     ]);
     const soma = (tipo: TipoTransacao): number => saidasEReceitas.find((g) => g.tipo === tipo)?._sum.valorCentavos ?? 0;
-    return conta.saldoInicial + soma("receita") - soma("gasto") - soma("transferencia") + (entradas._sum.valorCentavos ?? 0);
+    return saldoInicial + soma("receita") - soma("gasto") - soma("transferencia") + (entradas._sum.valorCentavos ?? 0);
   }
 
   private async responder(conta: ContaComCartao): Promise<ContaResposta> {
-    return paraContaResposta(conta, conta.tipo === "cartao" ? undefined : await this.saldoCentavos(conta.id));
+    if (conta.tipo === "cartao") return paraContaResposta(conta, undefined);
+    const saldo = conta.pluggyContaId ? conta.saldoPluggyCentavos ?? undefined : await this.saldoLocal(conta.id, conta.saldoInicial);
+    return paraContaResposta(conta, saldo);
   }
 }

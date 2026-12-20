@@ -16,6 +16,8 @@ export interface ContaResposta {
   ativo: boolean;
   cartao?: CartaoResposta;
   saldoCentavos?: number;
+  saldoOrigem?: "pluggy";
+  saldoAtualizadoEm?: string;
 }
 
 export type ContaComCartao = Account & { creditCard: CreditCard | null };
@@ -37,5 +39,9 @@ export function paraContaResposta(conta: ContaComCartao, saldoCentavos: number |
     };
   }
   if (saldoCentavos !== undefined) resposta.saldoCentavos = saldoCentavos;
+  if (conta.pluggyContaId) {
+    resposta.saldoOrigem = "pluggy";
+    if (conta.saldoPluggyAtualizadoEm) resposta.saldoAtualizadoEm = conta.saldoPluggyAtualizadoEm.toISOString();
+  }
   return resposta;
 }

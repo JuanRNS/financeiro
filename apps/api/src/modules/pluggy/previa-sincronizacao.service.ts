@@ -31,12 +31,14 @@ export class PreviaSincronizacaoService {
     const instituicoesRepetidas = new Set<string>();
     const contasConsultadas = new Set<string>();
     const movimentos: Movimento[] = [];
+    const contasBancarias: PluggyConta[] = [];
     const origemPorConta = new Map<string, { conta: PluggyConta; itemId: string; instituicao: string; faturas: PluggyFatura[] }>();
     let falhas = 0;
     let conexoesSemContas = 0;
     for (const [itemId, nome] of itens) {
       try {
         const contas = await cliente.contas(itemId);
+        contasBancarias.push(...contas.filter(({ type }) => type === "BANK"));
         const instituicao = identificarInstituicao(contas) ?? nome;
         if (instituicao) {
           if (instituicoes.has(instituicao)) instituicoesRepetidas.add(instituicao);
@@ -82,7 +84,7 @@ export class PreviaSincronizacaoService {
       }
     }
     return {
-      movimentos, origemPorConta, classificados,
+      movimentos, contasBancarias, origemPorConta, classificados,
       resumo: { inicio, contasConsultadas: contasConsultadas.size, totais, pendencias,
         falhas, conexoesSemContas, instituicoesRepetidas: [...instituicoesRepetidas] },
     };

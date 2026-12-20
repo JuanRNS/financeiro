@@ -21,6 +21,8 @@ export interface Conta {
   ativo: boolean;
   cartao?: { diaFechamento: number; diaVencimento: number; limiteCentavos: number | null; extratoPluggy?: true };
   saldoCentavos?: number;
+  saldoOrigem?: "pluggy";
+  saldoAtualizadoEm?: string;
 }
 
 export interface Categoria {

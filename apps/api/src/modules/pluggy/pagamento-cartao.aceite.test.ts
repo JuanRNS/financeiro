@@ -481,3 +481,95 @@ describe("(J) compras fora da janela PLUGGY_MOVIMENTOS_DESDE não podem fabricar
     expect(motivo(e, "debito-bb")).toBe("pagamento_cartao_valor_divergente");
   });
 });
+
+// ---- Lote B: grupos de pagamento antecipado entre instituições -----------------------------------
+const CNPJ_MERCADO_PAGO = "10573521000191";
+const creditosAmex = (ids: string[], valor: number, datas: string[]) =>
+  ids.map((id, i) => pagamentoNoCartao(id, datas[i] ?? "2026-12-05", valor, "fatura-cartao-amex"));
+const pixBradesco = (id: string, date: string, valor: number) => pixPara(id, date, valor, "Pix enviado BANCO BRADESCO S.A.", CNPJ_BRADESCO);
+const pixGateway = (id: string, date: string, valor: number, nome: string, doc: string) => pixPara(id, date, valor, `Pix enviado ${nome}`, doc);
+
+function cenarioK1() {
+  return cenarioAmex([
+    pixGateway("gw-1", "2026-12-03", 500, "VOLNA", "22233344455"), pixGateway("gw-2", "2026-12-04", 500, "PAYPAG", "33344455566"),
+    pixGateway("gw-3", "2026-12-04", 500, "VOLNA", "44455566677"),
+    pixBradesco("br-1", "2026-12-03", 500), pixBradesco("br-2", "2026-12-04", 500), pixBradesco("br-3", "2026-12-04", 500),
+  ], creditosAmex(["amex-1", "amex-2", "amex-3"], 500, ["2026-12-05", "2026-12-05", "2026-12-06"]));
+}
+const cenarioK2 = () => cenarioAmex(
+  [pixBradesco("br-1", "2026-12-04", 1000), pixBradesco("br-2", "2026-12-04", 1000)],
+  creditosAmex(["amex-1", "amex-2"], 1000, ["2026-12-05", "2026-12-05"]),
+);
+const idsTransferidos = (e: Estado) => transferencias(e).map(({ externalId }) => externalId).sort();
+
+describe("(K) pagamento antecipado entre instituições: só o favorecido certo disputa o crédito do cartão", () => {
+  test("K1: PIX de gateway não travam os pagamentos para o CNPJ do emissor (3 gateways + 3 Bradesco + 3 créditos)", async () => {
+    const servico = await preparar(cenarioK1(), ["cartao-amex"]);
+    await servico.executar();
+    const e = await estado();
+    const cartaoConta = await banco.account.findFirstOrThrow({ where: { tipo: "cartao" } });
+    expect(idsTransferidos(e)).toEqual(["br-1", "br-2", "br-3"]);
+    expect(transferencias(e).every(({ contaDestinoId, valorCentavos }) => contaDestinoId === cartaoConta.id && valorCentavos === 50000)).toBe(true);
+    expect(faturasPagas(e)).toEqual([]); // antecipado: 500 não é o total da fatura
+    for (const id of ["gw-1", "gw-2", "gw-3"]) {
+      expect(motivo(e, id)).toBe("pagamento_cartao_entre_instituicoes");
+      expect(virouGasto(e, id)).toBe(false);
+    }
+    expect(transferencias(e).some(({ externalId }) => externalId?.startsWith("gw-"))).toBe(false);
+  });
+
+  test("K2: débitos com CNPJ do emissor <= créditos iguais: todos pareados, em qualquer ordem (2 PIX de R$ 1.000, 2 créditos)", async () => {
+    const servico = await preparar(cenarioK2(), ["cartao-amex"]);
+    await servico.executar();
+    const e = await estado();
+    expect(idsTransferidos(e)).toEqual(["br-1", "br-2"]);
+    expect(["br-1", "br-2", "amex-1", "amex-2"].map((id) => motivo(e, id))).toEqual(Array(4).fill("transferencia_vinculada"));
+    expect(faturasPagas(e)).toEqual([]);
+  });
+
+  test("K2b: um PIX de R$ 1.000 para dois créditos iguais (menos débitos que créditos) também é pareado", async () => {
+    const servico = await preparar(cenarioAmex([pixBradesco("br-1", "2026-12-04", 1000)], creditosAmex(["amex-1", "amex-2"], 1000, ["2026-12-05", "2026-12-05"])), ["cartao-amex"]);
+    await servico.executar();
+    const e = await estado();
+    expect(idsTransferidos(e)).toEqual(["br-1"]);
+    expect(virouGasto(e, "br-1")).toBe(false);
+  });
+
+  test("K2c: mais débitos com CNPJ do emissor que créditos iguais: todos em revisão ambígua, nada automático", async () => {
+    const servico = await preparar(cenarioAmex(
+      [pixBradesco("br-1", "2026-12-04", 1000), pixBradesco("br-2", "2026-12-04", 1000), pixBradesco("br-3", "2026-12-04", 1000)],
+      creditosAmex(["amex-1", "amex-2"], 1000, ["2026-12-05", "2026-12-05"]),
+    ), ["cartao-amex"]);
+    await servico.executar();
+    const e = await estado();
+    expect(["br-1", "br-2", "br-3"].map((id) => motivo(e, id))).toEqual(Array(3).fill("pagamento_cartao_ambiguo"));
+    expect(transferencias(e)).toEqual([]);
+  });
+
+  test("K3: Mercado Pago está no mapa de emissores: PIX do BB para o CNPJ do Mercado Pago quita a fatura do cartão Mercado Pago, com trilha", async () => {
+    const { compras, fatura } = cartao("cartao-mp", { valores: [145.18] });
+    const servico = await preparar({
+      contas: { [ITEM_BB]: [contaBancaria("conta-bb", "Conta Corrente BB")],
+        [ITEM_MP]: [{ ...contaCartao("cartao-mp"), name: "Cartão Mercado Pago" }] },
+      movimentos: {
+        "conta-bb": [pixPara("pix-mp", "2026-12-02", 145.18, "Pix enviado MERCADO PAGO", CNPJ_MERCADO_PAGO)],
+        "cartao-mp": [...compras, pagamentoNoCartao("mp-pgto", "2026-12-01", 145.18, fatura.id)],
+      },
+      faturas: { "cartao-mp": [fatura] },
+    }, ["cartao-mp"]);
+    await servico.executar();
+    const e = await estado();
+    expect(idsTransferidos(e)).toEqual(["pix-mp"]);
+    expect(virouGasto(e, "pix-mp")).toBe(false);
+    expect(await banco.invoice.findMany()).toMatchObject([{ status: "paga", conciliacaoDebitoId: "pix-mp", conciliacaoCreditoId: "mp-pgto", conciliacaoMotivo: expect.any(String) }]);
+  });
+
+  test.each([["K1", cenarioK1, 3], ["K2", cenarioK2, 2]])("K4: %s é idempotente: a segunda execução não cria nem altera nada", async (_nome, cenarioDe, esperadas) => {
+    const servico = await preparar(cenarioDe(), ["cartao-amex"]);
+    await servico.executar();
+    const primeiro = await estado();
+    expect(transferencias(primeiro)).toHaveLength(esperadas); // estável e correto, não só estável
+    expect(await servico.executar()).toMatchObject({ lancados: 0 });
+    expect(await estado()).toEqual(primeiro);
+  });
+});

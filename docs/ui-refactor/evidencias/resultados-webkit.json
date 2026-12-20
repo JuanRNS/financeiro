@@ -1,0 +1,90 @@
+{
+  "resultado": [
+    {
+      "nome": "Painel",
+      "medidas": [
+        {
+          "w": 390,
+          "scroll": 390
+        },
+        {
+          "w": 844,
+          "scroll": 844
+        }
+      ]
+    },
+    {
+      "nome": "Lançamentos",
+      "medidas": [
+        {
+          "w": 390,
+          "scroll": 390
+        },
+        {
+          "w": 844,
+          "scroll": 844
+        }
+      ]
+    },
+    {
+      "nome": "Faturas",
+      "medidas": [
+        {
+          "w": 390,
+          "scroll": 390
+        },
+        {
+          "w": 844,
+          "scroll": 844
+        }
+      ]
+    },
+    {
+      "nome": "Contas",
+      "medidas": [
+        {
+          "w": 390,
+          "scroll": 390
+        },
+        {
+          "w": 844,
+          "scroll": 844
+        }
+      ]
+    },
+    {
+      "nome": "Compras",
+      "medidas": [
+        {
+          "w": 390,
+          "scroll": 390
+        },
+        {
+          "w": 844,
+          "scroll": 844
+        }
+      ]
+    },
+    {
+      "nome": "MCP",
+      "medidas": [
+        {
+          "w": 390,
+          "scroll": 390
+        },
+        {
+          "w": 844,
+          "scroll": 844
+        }
+      ]
+    },
+    {
+      "formulario": {
+        "tema": "light",
+        "teclado": "decimal",
+        "altura": 844
+      }
+    }
+  ],
+  "problemas": []
+}

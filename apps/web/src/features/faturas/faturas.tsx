@@ -23,9 +23,7 @@ export function Faturas() {
 
   return (
     <>
-      <Cabecalho titulo="Faturas" descricao="Faturas dos cartões, da mais recente para a mais antiga.">
-      </Cabecalho>
-      <div className="max-w-xs">
+      <Cabecalho titulo="Faturas">
         <CampoSelecao
           id="filtro-cartao"
           rotulo="Cartão"
@@ -34,7 +32,7 @@ export function Faturas() {
           vazio="Todos os cartões"
           opcoes={cartoes.map((c) => ({ valor: c.id, rotulo: c.nome }))}
         />
-      </div>
+      </Cabecalho>
       <AlertaErro erro={consulta.error ?? contas.error} />
       {!consulta.data || !contas.data ? (
         !consulta.error && <Carregando />
@@ -43,11 +41,11 @@ export function Faturas() {
       ) : (
         <Card className="py-0">
           <CardContent className="px-0">
-            <Table>
+            <Table responsivo aria-label="Faturas dos cartões">
               <TableHeader>
                 <TableRow>
                   <TableHead>Fatura</TableHead>
-                  <TableHead className="hidden sm:table-cell">Fechamento</TableHead>
+                  <TableHead>Fechamento</TableHead>
                   <TableHead>Vencimento</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Total</TableHead>
@@ -57,15 +55,17 @@ export function Faturas() {
               <TableBody>
                 {faturas.map((fatura) => (
                   <TableRow key={fatura.id}>
-                    <TableCell>
-                      <span className="font-medium">{nomeDe(contas.data, fatura.accountId)}</span>
-                      <span className="block text-xs text-muted-foreground">{nomeDoMes(fatura.mesReferencia)}</span>
+                    <TableCell data-label="Fatura">
+                      <div className="min-w-0 text-right wrap-anywhere md:text-left">
+                        <span className="font-medium">{nomeDe(contas.data, fatura.accountId)}</span>
+                        <span className="block text-xs text-muted-foreground">{nomeDoMes(fatura.mesReferencia)}</span>
+                      </div>
                     </TableCell>
-                    <TableCell className="valor hidden text-left sm:table-cell">{formatarData(fatura.dataFechamento)}</TableCell>
-                    <TableCell className="valor text-left">{formatarData(fatura.dataVencimento)}</TableCell>
-                    <TableCell><Status status={fatura.status} /></TableCell>
-                    <TableCell className="text-right"><Dinheiro centavos={fatura.totalCentavos} className="font-medium" /></TableCell>
-                    <TableCell className="text-right">
+                    <TableCell data-label="Fechamento" className="valor text-left">{formatarData(fatura.dataFechamento)}</TableCell>
+                    <TableCell data-label="Vencimento" className="valor text-left">{formatarData(fatura.dataVencimento)}</TableCell>
+                    <TableCell data-label="Status"><Status status={fatura.status} /></TableCell>
+                    <TableCell data-label="Total" className="text-right"><Dinheiro centavos={fatura.totalCentavos} className="font-medium" /></TableCell>
+                    <TableCell data-label="Ações" className="text-right">
                       <Button variant="ghost" size="sm" asChild>
                         <Link href={`/faturas/${fatura.id}`}>{fatura.status === "paga" ? "Ver" : "Ver e pagar"}</Link>
                       </Button>

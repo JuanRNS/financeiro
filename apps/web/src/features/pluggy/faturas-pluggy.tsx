@@ -2,7 +2,7 @@
 
 import type { ConsultaFaturasPluggy, FaturasPluggy as DadosFaturas } from "@financeiro/shared";
 import { useQuery } from "@tanstack/react-query";
-import { RefreshCwIcon } from "lucide-react";
+import { ChevronDownIcon, RefreshCwIcon } from "lucide-react";
 import { Cabecalho } from "@/components/cabecalho";
 import { AlertaErro, Consulta, Vazio } from "@/components/estados";
 import { Button } from "@/components/ui/button";
@@ -38,9 +38,16 @@ export function FaturasPluggy() {
         {({ cartoes }) => cartoes.length === 0 ? <Vazio>Nenhum cartão vinculado à Pluggy.</Vazio> : (
           <div className="grid gap-6">
             {cartoes.map(({ id, nome, consultadoEm, faturas }) => (
-              <Card key={id} className="pb-0">
+              <Card key={id} className="gap-0 overflow-hidden py-0">
+                <details className="group">
+                  <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 px-5 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                    <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate font-medium">{nome}</span>
+                    <span className="text-sm text-muted-foreground">{faturas.length} {faturas.length === 1 ? "fatura" : "faturas"}</span>
+                  </summary>
+                  <div className="border-t">
                 <CardHeader>
-                  <CardTitle>{nome}</CardTitle>
+                  <CardTitle className="sr-only">{nome}</CardTitle>
                   <p className="text-sm text-muted-foreground">
                     {consultadoEm ? `Consultado em ${DATA_HORA.format(new Date(consultadoEm))}` : "Aguardando a primeira consulta"}
                   </p>
@@ -49,7 +56,7 @@ export function FaturasPluggy() {
                   {faturas.length === 0 ? (
                     <div className="px-4 pb-4"><Vazio>Nenhuma fatura fechada retornada pelo banco.</Vazio></div>
                   ) : (
-                    <Table>
+                    <Table responsivo aria-label={`Faturas importadas de ${nome}`}>
                       <TableHeader>
                         <TableRow>
                           <TableHead>Vencimento</TableHead>
@@ -60,15 +67,17 @@ export function FaturasPluggy() {
                       <TableBody>
                         {faturas.map((fatura) => (
                           <TableRow key={fatura.id}>
-                            <TableCell>{formatarData(fatura.vencimento)}</TableCell>
-                            <TableCell>{fatura.fechamento ? formatarData(fatura.fechamento) : "—"}</TableCell>
-                            <TableCell className="text-right"><Dinheiro centavos={fatura.totalCentavos} /></TableCell>
+                          <TableCell data-label="Vencimento">{formatarData(fatura.vencimento)}</TableCell>
+                          <TableCell data-label="Fechamento">{fatura.fechamento ? formatarData(fatura.fechamento) : "—"}</TableCell>
+                          <TableCell data-label="Total informado pelo banco" className="text-right"><Dinheiro centavos={fatura.totalCentavos} /></TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
                     </Table>
                   )}
                 </CardContent>
+                  </div>
+                </details>
               </Card>
             ))}
           </div>

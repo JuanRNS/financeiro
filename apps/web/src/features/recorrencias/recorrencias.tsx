@@ -62,7 +62,7 @@ export function Recorrencias() {
       ) : (
         <Card className="py-0">
           <CardContent className="px-0">
-            <Table>
+              <Table responsivo aria-label="Recorrências cadastradas">
               <TableHeader>
                 <TableRow>
                   <TableHead>Descrição</TableHead>
@@ -76,7 +76,7 @@ export function Recorrencias() {
               <TableBody>
                 {consulta.data.map((recorrencia) => (
                   <TableRow key={recorrencia.id} className={recorrencia.status === "cancelada" ? "text-muted-foreground" : undefined}>
-                    <TableCell className="whitespace-normal">
+                    <TableCell data-label="Descrição" className="whitespace-normal">
                       <span className="flex flex-wrap items-center gap-2 font-medium">
                         {recorrencia.descricao}
                         {recorrencia.status === "cancelada" && <Status status="cancelada" />}
@@ -86,15 +86,15 @@ export function Recorrencias() {
                         {recorrencia.intervaloMeses === 2 && " · A cada dois meses"}
                       </span>
                     </TableCell>
-                    <TableCell className="hidden md:table-cell">{nomeDe(contas.data, recorrencia.accountId)}</TableCell>
-                    <TableCell className="valor">{recorrencia.diaDoMes}</TableCell>
-                    <TableCell className="valor hidden text-left sm:table-cell">
+                    <TableCell data-label="Conta">{nomeDe(contas.data, recorrencia.accountId)}</TableCell>
+                    <TableCell data-label="Dia" className="valor">{recorrencia.diaDoMes}</TableCell>
+                    <TableCell data-label="Vigência" className="text-left">
                       {formatarData(recorrencia.inicio)} – {recorrencia.fim ? formatarData(recorrencia.fim) : "sem fim"}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell data-label="Valor" className="text-right">
                       <ValorLancamento centavos={recorrencia.valorCentavos} tipo={recorrencia.tipo} />
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label="Ações">
                       <Acoes recorrencia={recorrencia} aoEditar={() => setFormulario({ alvo: recorrencia })} />
                     </TableCell>
                   </TableRow>

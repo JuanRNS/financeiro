@@ -1,0 +1,32 @@
+[
+  {
+    "rota": "/",
+    "escala": "2",
+    "largura": 1440,
+    "rolagem": 1440
+  },
+  {
+    "rota": "/lancamentos?mes=2026-12",
+    "escala": "2",
+    "largura": 1440,
+    "rolagem": 1440
+  },
+  {
+    "rota": "/contas",
+    "escala": "2",
+    "largura": 1440,
+    "rolagem": 1440
+  },
+  {
+    "rota": "/mcp",
+    "escala": "2",
+    "largura": 1440,
+    "rolagem": 1440
+  },
+  {
+    "rota": "/login",
+    "escala": "2",
+    "largura": 1440,
+    "rolagem": 1440
+  }
+]

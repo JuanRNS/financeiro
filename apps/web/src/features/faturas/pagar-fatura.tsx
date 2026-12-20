@@ -1,12 +1,13 @@
 "use client";
 
-import { faturaPagarSchema, formatarCentavos, hojeSP } from "@financeiro/shared";
+import { faturaPagarSchema, hojeSP } from "@financeiro/shared";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { CampoSelecao, CampoTexto } from "@/components/campos";
 import { AlertaErro } from "@/components/estados";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dinheiro } from "@/components/valor";
 import { api } from "@/lib/api";
 import { useAcao } from "@/lib/consultas";
 import type { Conta, FaturaDetalhe } from "@/lib/tipos";
@@ -37,7 +38,7 @@ export function PagarFatura({ fatura, contas }: { fatura: FaturaDetalhe; contas:
       <CardHeader>
         <CardTitle>Pagar fatura</CardTitle>
         <CardDescription>
-          Gera uma transferência de {formatarCentavos(fatura.totalCentavos)} da conta escolhida para o cartão. Com data futura, ela fica prevista até o dia.
+          Gera uma transferência de <Dinheiro centavos={fatura.totalCentavos} /> da conta escolhida para o cartão. Com data futura, ela fica prevista até o dia.
         </CardDescription>
       </CardHeader>
       <CardContent>

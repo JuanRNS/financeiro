@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import QRCode from "qrcode";
 import { api, mensagemDeErro } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ export default function LoginPage() {
   const [qr, setQr] = useState("");
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const campoInicial = useRef<HTMLInputElement>(null);
 
   async function entrar(evento: React.FormEvent) {
     evento.preventDefault(); setErro(""); setEnviando(true);
@@ -43,13 +44,13 @@ export default function LoginPage() {
     } catch (e) { setErro(mensagemDeErro(e)); } finally { setEnviando(false); }
   }
 
-  return <div className="grid min-h-screen place-items-center px-4 py-10"><div className="w-full max-w-sm rounded-xl border bg-card p-6 shadow-sm">
+  return <div className="grid min-h-screen place-items-center bg-background px-4 py-10"><div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
     <div className="mb-6 flex items-center gap-3"><span className="grid size-10 place-items-center rounded-lg bg-primary font-bold text-primary-foreground">F</span><div><h1 className="text-xl font-semibold">Financeiro</h1><p className="text-sm text-muted-foreground">Acesso à sua conta</p></div></div>
-    {etapa === "senha" ? <form onSubmit={entrar} className="grid gap-4">
-      <div className="grid gap-2"><Label htmlFor="email">Email</Label><Input id="email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+    {etapa === "senha" ? <form onSubmit={entrar} className="grid gap-5">
+      <div className="grid gap-2"><Label htmlFor="email">Email</Label><Input ref={campoInicial} id="email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
       <div className="grid gap-2"><Label htmlFor="senha">Senha</Label><Input id="senha" type="password" autoComplete="current-password" required value={senha} onChange={(e) => setSenha(e.target.value)} /></div>
       <Button disabled={enviando}>Entrar</Button>
-    </form> : <form onSubmit={confirmar} className="grid gap-4">
+    </form> : <form onSubmit={confirmar} className="grid gap-5">
       {etapa === "configuracao" && <div className="grid gap-3 text-sm"><p>Adicione esta conta ao seu aplicativo autenticador. Escaneie o QR code ou digite a chave abaixo.</p>{qr && <img src={qr} alt="QR code para configurar o autenticador" className="mx-auto size-48" />}<p className="break-all rounded bg-muted p-2 font-mono text-xs">{segredo}</p></div>}
       {etapa === "verificacao" && <p className="text-sm text-muted-foreground">Digite o código do aplicativo autenticador.</p>}
       <div className="grid gap-2"><Label htmlFor="codigo">Código de 6 dígitos</Label><Input id="codigo" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" required value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ""))} /></div>

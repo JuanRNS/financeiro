@@ -1,8 +1,8 @@
 "use client";
 
-import { anteciparSchema, formatarCentavos } from "@financeiro/shared";
+import { anteciparSchema } from "@financeiro/shared";
 import { useState } from "react";
-import { AlertaErro } from "@/components/estados";
+import { Confirmar } from "@/components/confirmar";
 import { Status } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -38,7 +38,7 @@ export function Parcelas({ parcelamento }: { parcelamento: Parcelamento }) {
 
   return (
     <div className="grid gap-3">
-      <Table>
+      <Table responsivo aria-label={`Parcelas de ${parcelamento.descricao}`}>
         <TableHeader>
           <TableRow>
             {podeAntecipar && <TableHead className="w-10"><span className="sr-only">Selecionar</span></TableHead>}
@@ -54,7 +54,7 @@ export function Parcelas({ parcelamento }: { parcelamento: Parcelamento }) {
             return (
               <TableRow key={parcela.id} data-state={selecionadas.has(parcela.id) ? "selected" : undefined}>
                 {podeAntecipar && (
-                  <TableCell>
+                  <TableCell data-label="Antecipar">
                     {parcela.status === "prevista" && (
                       <Checkbox
                         checked={selecionadas.has(parcela.id)}
@@ -64,12 +64,12 @@ export function Parcelas({ parcelamento }: { parcelamento: Parcelamento }) {
                     )}
                   </TableCell>
                 )}
-                <TableCell className="valor text-left">
+                <TableCell data-label="Parcela" className="valor text-left">
                   {parcela.numero}/{parcelamento.qtdParcelas}
                 </TableCell>
-                <TableCell>{nomeDoMes(parcela.mesCompetencia)}</TableCell>
-                <TableCell><Status status={parcela.status} /></TableCell>
-                <TableCell className="text-right"><Dinheiro centavos={parcela.valorCentavos} /></TableCell>
+                <TableCell data-label="Fatura">{nomeDoMes(parcela.mesCompetencia)}</TableCell>
+                <TableCell data-label="Status"><Status status={parcela.status} /></TableCell>
+                <TableCell data-label="Valor" className="text-right"><Dinheiro centavos={parcela.valorCentavos} /></TableCell>
               </TableRow>
             );
           })}
@@ -78,16 +78,18 @@ export function Parcelas({ parcelamento }: { parcelamento: Parcelamento }) {
       {podeAntecipar && (
         <div className="flex flex-wrap items-center justify-end gap-3 px-4">
           <span className="text-sm text-muted-foreground" aria-live="polite">
-            {selecionadas.size === 0 ? "Selecione parcelas previstas para antecipar." : `${selecionadas.size} selecionada(s): ${formatarCentavos(soma)}`}
+            {selecionadas.size === 0 ? "Selecione parcelas previstas para antecipar." : <>{selecionadas.size} selecionada(s): <Dinheiro centavos={soma} /></>}
           </span>
-          <Button variant="outline" size="sm" disabled={selecionadas.size === 0 || antecipar.isPending} onClick={() => antecipar.mutate([...selecionadas])}>
-            {antecipar.isPending ? "Antecipando…" : "Antecipar para a fatura atual"}
-          </Button>
+          <Confirmar
+            gatilho={<Button variant="outline" size="sm" disabled={selecionadas.size === 0 || antecipar.isPending}>Antecipar para a fatura atual</Button>}
+            titulo="Antecipar parcelas?"
+            descricao={<>O valor de <Dinheiro centavos={soma} /> será lançado na fatura aberta do cartão.</>}
+            rotuloConfirmar="Antecipar parcelas"
+            variante="default"
+            aoConfirmar={() => antecipar.mutateAsync([...selecionadas])}
+          />
         </div>
       )}
-      <div className="px-4">
-        <AlertaErro erro={antecipar.error} />
-      </div>
     </div>
   );
 }

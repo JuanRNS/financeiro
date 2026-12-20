@@ -18,13 +18,14 @@ import { AlertaErro } from "./estados";
 interface Props {
   gatilho: ReactNode;
   titulo: string;
-  descricao: string;
+  descricao: ReactNode;
   rotuloConfirmar: string;
+  variante?: "default" | "destructive";
   /** Rejeita com o erro da API, que aparece dentro do diálogo. */
   aoConfirmar: () => Promise<unknown>;
 }
 
-export function Confirmar({ gatilho, titulo, descricao, rotuloConfirmar, aoConfirmar }: Props) {
+export function Confirmar({ gatilho, titulo, descricao, rotuloConfirmar, variante = "destructive", aoConfirmar }: Props) {
   const [aberto, setAberto] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<unknown>(null);
@@ -59,7 +60,7 @@ export function Confirmar({ gatilho, titulo, descricao, rotuloConfirmar, aoConfi
         <AlertaErro erro={erro} />
         <AlertDialogFooter>
           <AlertDialogCancel disabled={enviando}>Voltar</AlertDialogCancel>
-          <Button variant="destructive" disabled={enviando} onClick={confirmar}>
+          <Button variant={variante} disabled={enviando} onClick={confirmar}>
             {enviando ? "Aguarde…" : rotuloConfirmar}
           </Button>
         </AlertDialogFooter>

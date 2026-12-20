@@ -14,14 +14,14 @@ export function AlertaErro({ erro }: { erro: unknown }) {
 
 export function Carregando({ rotulo = "Carregando…" }: { rotulo?: string }) {
   return (
-    <p role="status" className="py-8 text-center text-sm text-muted-foreground">
+    <p role="status" aria-live="polite" className="grid min-h-28 place-items-center rounded-2xl bg-muted/50 px-4 py-8 text-center text-sm text-muted-foreground">
       {rotulo}
     </p>
   );
 }
 
 export function Vazio({ children }: { children: ReactNode }) {
-  return <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">{children}</p>;
+  return <div className="grid min-h-32 place-items-center rounded-2xl border border-dashed border-border bg-card px-5 py-8 text-center text-sm text-muted-foreground">{children}</div>;
 }
 
 /** Mostra carregando ou erro da consulta; só renderiza o conteúdo quando há dados. */

@@ -82,32 +82,31 @@ export function FaturaDetalhe({ id }: { id: string }) {
               {fatura.itens.length === 0 ? (
                 <div className="px-4 pb-4"><Vazio>Fatura sem itens.</Vazio></div>
               ) : (
-                <Table>
+                <Table responsivo aria-label="Itens da fatura">
                   <TableHeader>
                     <TableRow>
                       <TableHead className="w-28">Data</TableHead>
                       <TableHead>Descrição</TableHead>
-                      <TableHead className="hidden sm:table-cell">Categoria</TableHead>
+                      <TableHead>Categoria</TableHead>
                       <TableHead className="text-right">Valor</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {fatura.itens.map((item) => (
                       <TableRow key={item.id}>
-                        <TableCell className="valor text-left">{formatarData(item.dataCompra)}</TableCell>
-                        <TableCell className="whitespace-normal">
+                        <TableCell data-label="Data" className="valor text-left">{formatarData(item.dataCompra)}</TableCell>
+                        <TableCell data-label="Descrição" className="whitespace-normal">
                           <span className="font-medium">{item.descricao}</span>{" "}
                           {item.status === "prevista" && <Status status="prevista" />}
                         </TableCell>
-                        <TableCell className="hidden sm:table-cell">{nomeDe(categorias.data, item.categoryId)}</TableCell>
-                        <TableCell className="text-right"><Dinheiro centavos={item.valorCentavos} /></TableCell>
+                        <TableCell data-label="Categoria">{nomeDe(categorias.data, item.categoryId)}</TableCell>
+                        <TableCell data-label="Valor" className="text-right"><Dinheiro centavos={item.valorCentavos} /></TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                   <TableFooter>
                     <TableRow>
-                      <TableCell colSpan={2} className="font-medium sm:hidden">Total</TableCell>
-                      <TableCell colSpan={3} className="hidden font-medium sm:table-cell">Total</TableCell>
+                      <TableCell colSpan={3} className="font-medium">Total</TableCell>
                       <TableCell className="text-right"><Dinheiro centavos={fatura.totalCentavos} className="font-semibold" /></TableCell>
                     </TableRow>
                   </TableFooter>

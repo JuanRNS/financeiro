@@ -4,6 +4,7 @@ import { cn } from "cn";
 import { ArrowDownIcon, ArrowDownUpIcon, ArrowUpIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { AcoesRegistro } from "@/components/acoes-registro";
 import { Confirmar } from "@/components/confirmar";
 import { Status } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
@@ -31,47 +32,24 @@ function nomeDaConta(lancamento: Lancamento, contas: Conta[]): string {
 
 function Acoes({ lancamento, fatura, aoEditar }: { lancamento: Lancamento; fatura: Fatura | undefined; aoEditar: (l: Lancamento) => void }) {
   const cancelar = useAcao((id: string) => api.cancelar(`transactions/${id}`));
-  if (lancamento.status === "cancelada") return null;
-  // Linhas de parcelamento e recorrência só mudam pelas telas próprias (a API responde 409).
-  if (lancamento.installmentPurchaseId) {
-    return (
-      <Button variant="link" size="sm" asChild>
-        <Link href="/parcelamentos">Ver parcelamento</Link>
-      </Button>
-    );
-  }
-  if (lancamento.recurrenceId) {
-    return (
-      <Button variant="link" size="sm" asChild>
-        <Link href="/recorrencias">Ver recorrência</Link>
-      </Button>
-    );
-  }
-  // Fatura fechada ou paga não aceita mudanças nos itens.
-  if (fatura && fatura.status !== "aberta") {
-    return (
-      <Button variant="link" size="sm" className="text-muted-foreground" asChild>
-        <Link href={`/faturas/${fatura.id}`}>{fatura.status === "paga" ? "Fatura paga" : "Fatura fechada"}</Link>
-      </Button>
-    );
-  }
+  if (lancamento.status === "cancelada") return <span className="text-xs text-muted-foreground">Cancelado</span>;
+  if (lancamento.installmentPurchaseId) return <Button variant="link" size="sm" asChild><Link href="/parcelamentos">Ver parcelamento</Link></Button>;
+  if (lancamento.recurrenceId) return <Button variant="link" size="sm" asChild><Link href="/recorrencias">Ver recorrência</Link></Button>;
+  if (fatura && fatura.status !== "aberta") return <Button variant="link" size="sm" className="text-muted-foreground" asChild><Link href={`/faturas/${fatura.id}`}>{fatura.status === "paga" ? "Fatura paga" : "Fatura fechada"}</Link></Button>;
+
   return (
-    <div className="flex justify-end gap-1">
-      <Button variant="ghost" size="sm" onClick={() => aoEditar(lancamento)}>
-        Editar
-      </Button>
-      <Confirmar
-        gatilho={
-          <Button variant="ghost" size="sm" className="text-destructive">
-            Cancelar
-          </Button>
-        }
-        titulo="Cancelar lançamento?"
-        descricao={`"${lancamento.descricao}" fica marcado como cancelado e deixa de contar nos totais.`}
-        rotuloConfirmar="Cancelar lançamento"
-        aoConfirmar={() => cancelar.mutateAsync(lancamento.id)}
-      />
-    </div>
+    <AcoesRegistro nome={lancamento.descricao}>
+      {(fechar) => <>
+        <Button variant="outline" onClick={() => fechar(() => aoEditar(lancamento))}>Editar lançamento</Button>
+        <Confirmar
+          gatilho={<Button variant="destructive">Cancelar lançamento</Button>}
+          titulo="Cancelar lançamento?"
+          descricao={`"${lancamento.descricao}" fica marcado como cancelado e deixa de contar nos totais.`}
+          rotuloConfirmar="Cancelar lançamento"
+          aoConfirmar={async () => { await cancelar.mutateAsync(lancamento.id); fechar(); }}
+        />
+      </>}
+    </AcoesRegistro>
   );
 }
 
@@ -108,7 +86,7 @@ export function TabelaLancamentos({ lancamentos, contas, categorias, faturas, ao
   const totalPaginas = Math.ceil(linhas.length / porPagina);
   const atual = Math.min(pagina, totalPaginas);
   if (pagina !== atual) setPagina(atual);
-  const inicio = (atual - 1) * porPagina;
+  const inicio = linhas.length ? (atual - 1) * porPagina : 0;
   const fim = Math.min(inicio + porPagina, linhas.length);
 
   function ordenar(coluna: Coluna) {
@@ -118,7 +96,28 @@ export function TabelaLancamentos({ lancamentos, contas, categorias, faturas, ao
 
   return (
     <>
-      <Table>
+      <div className="grid gap-3 border-b px-4 py-3 sm:grid-cols-[1fr_1fr] md:hidden">
+        <div className="grid gap-1 text-sm">
+          <label htmlFor="movimentos-coluna">Ordenar por</label>
+          <NativeSelect id="movimentos-coluna" className="w-full" value={ordem.coluna} onChange={(evento) => {
+            const coluna = COLUNAS.find(({ id }) => id === evento.target.value)?.id;
+            if (coluna) ordenar(coluna);
+          }}>
+            {COLUNAS.map(({ id, rotulo }) => <option key={id} value={id}>{rotulo}</option>)}
+          </NativeSelect>
+        </div>
+        <div className="grid gap-1 text-sm">
+          <label htmlFor="movimentos-ordem">Ordem</label>
+          <NativeSelect id="movimentos-ordem" className="w-full" value={ordem.crescente ? "crescente" : "decrescente"} onChange={(evento) => {
+            setOrdem({ ...ordem, crescente: evento.target.value === "crescente" });
+            setPagina(1);
+          }}>
+            <option value="crescente">Crescente</option>
+            <option value="decrescente">Decrescente</option>
+          </NativeSelect>
+        </div>
+      </div>
+      <Table responsivo aria-label="Lançamentos financeiros">
         <TableHeader>
           <TableRow>
             {COLUNAS.map(({ id, rotulo, classe }) => {
@@ -126,10 +125,10 @@ export function TabelaLancamentos({ lancamentos, contas, categorias, faturas, ao
               const Icone = ativa ? ordem.crescente ? ArrowUpIcon : ArrowDownIcon : ArrowDownUpIcon;
               return (
                 <TableHead key={id} scope="col" className={classe} aria-sort={ativa ? ordem.crescente ? "ascending" : "descending" : undefined}>
-                  <Button variant="ghost" size="sm" onClick={() => ordenar(id)} className={cn("-mx-1.5 px-1.5", ativa && "text-primary")}>
-                    {rotulo}
-                    <Icone className={cn(!ativa && "text-muted-foreground")} aria-hidden="true" />
+                  <Button variant="ghost" size="sm" onClick={() => ordenar(id)} className={cn("-mx-1.5 hidden px-1.5 md:inline-flex", ativa && "text-primary-emphasis")}>
+                    {rotulo}<Icone className={cn(!ativa && "text-muted-foreground")} aria-hidden="true" />
                   </Button>
+                  <span className="md:hidden">{rotulo}</span>
                 </TableHead>
               );
             })}
@@ -141,20 +140,22 @@ export function TabelaLancamentos({ lancamentos, contas, categorias, faturas, ao
             const cancelado = lancamento.status === "cancelada";
             return (
               <TableRow key={lancamento.id} className={cn(cancelado && "text-muted-foreground")}>
-                <TableCell className="valor text-left">{formatarData(lancamento.dataCompra)}</TableCell>
-                <TableCell className="whitespace-normal">
+                <TableCell data-label="Data" className="valor text-left">{formatarData(lancamento.dataCompra)}</TableCell>
+                <TableCell data-label="Descrição" className="whitespace-normal">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={cn("font-medium", cancelado && "line-through")}>{lancamento.descricao}</span>
+                    <span className={cn("font-medium wrap-anywhere", cancelado && "line-through")}>{lancamento.descricao}</span>
                     {lancamento.status !== "confirmada" && <Status status={lancamento.status} />}
                     {lancamento.recurrenceId && <Badge variant="outline">Recorrente</Badge>}
+                    {lancamento.installmentPurchaseId && <Badge variant="outline">Parcelado</Badge>}
+                    {lancamento.origem !== "web" && <Badge variant="outline">{lancamento.origem === "pluggy" ? "Pluggy" : "Bot"}</Badge>}
                   </div>
                 </TableCell>
-                <TableCell>{categoria}</TableCell>
-                <TableCell>{conta}</TableCell>
-                <TableCell className="text-right">
+                <TableCell data-label="Categoria">{categoria}</TableCell>
+                <TableCell data-label="Conta">{conta}</TableCell>
+                <TableCell data-label="Valor" className="text-right">
                   <ValorLancamento centavos={lancamento.valorCentavos} tipo={lancamento.tipo} className={cn(cancelado && "line-through opacity-70")} />
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell data-label="Ações" className="text-right">
                   <Acoes lancamento={lancamento} fatura={faturas.find((f) => f.id === lancamento.invoiceId)} aoEditar={aoEditar} />
                 </TableCell>
               </TableRow>
@@ -163,7 +164,9 @@ export function TabelaLancamentos({ lancamentos, contas, categorias, faturas, ao
         </TableBody>
       </Table>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-sm">
-        <p className="text-muted-foreground" role="status">{inicio + 1}–{fim} de {linhas.length} lançamentos</p>
+        <p className="text-muted-foreground" role="status">
+          {linhas.length ? `${inicio + 1}–${fim}` : "0"} de {linhas.length} lançamentos
+        </p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <label className="flex items-center gap-2">
             Por página
@@ -175,7 +178,7 @@ export function TabelaLancamentos({ lancamentos, contas, categorias, faturas, ao
             <Button variant="outline" size="icon-sm" aria-label="Página anterior" disabled={atual <= 1} onClick={() => setPagina(atual - 1)}>
               <ChevronLeftIcon aria-hidden="true" />
             </Button>
-            <span className="tabular-nums">{atual} / {totalPaginas}</span>
+            <span className="tabular-nums">{atual} / {totalPaginas || 0}</span>
             <Button variant="outline" size="icon-sm" aria-label="Próxima página" disabled={atual >= totalPaginas} onClick={() => setPagina(atual + 1)}>
               <ChevronRightIcon aria-hidden="true" />
             </Button>

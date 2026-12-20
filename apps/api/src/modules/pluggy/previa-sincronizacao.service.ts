@@ -3,8 +3,9 @@ import type { DataISO } from "@financeiro/shared";
 import { usuarioAtualId } from "../../common/current-user";
 import { PrismaService } from "../../common/prisma.service";
 import { Relogio } from "../../common/relogio";
-import { classificarMovimentos, datasProximas } from "./classificar-movimentos";
-import type { Movimento, MovimentoClassificado } from "./classificar-movimentos";
+import { classificarMovimentos } from "./classificar-movimentos";
+import type { Movimento } from "./classificar-movimentos";
+import { conciliarPagamentosDeFatura } from "./pagamento-fatura-conciliacao";
 import { identificarInstituicao, itensConfigurados } from "./itens-configurados";
 import { clientePluggyConfigurado, PluggyErro } from "./pluggy.client";
 import type { PluggyConta, PluggyFatura } from "./pluggy.tipos";
@@ -63,15 +64,8 @@ export class PreviaSincronizacaoService {
         falhas++;
       }
     }
-    const primeiraPassagem = classificarMovimentos(movimentos, inicio, hoje);
-    const pagamentos = primeiraPassagem.filter((registro) => registro.tipo === "pagamento_cartao");
-    const classificados = primeiraPassagem.map((registro): MovimentoClassificado => {
-      if (registro.tipo === "gasto" && origemPorConta.get(registro.contaId)?.conta.type === "BANK" &&
-          pagamentos.some((pagamento) => pagamento.centavos === registro.centavos && datasProximas(pagamento.data, registro.data))) {
-        return { id: registro.id, tipo: "revisao", motivo: "possivel_pagamento_de_fatura" };
-      }
-      return registro;
-    });
+    const { classificados, conciliadas: faturasConciliadas } = conciliarPagamentosDeFatura(
+      classificarMovimentos(movimentos, inicio, hoje), origemPorConta, inicio);
     const pendencias: Record<string, number> = {};
     const totais = { receitas: 0, gastos: 0, transferencias: 0, pagamentosCartao: 0 };
     for (const registro of classificados) {
@@ -84,7 +78,7 @@ export class PreviaSincronizacaoService {
       }
     }
     return {
-      movimentos, contasBancarias, origemPorConta, classificados,
+      movimentos, contasBancarias, origemPorConta, classificados, faturasConciliadas,
       resumo: { inicio, contasConsultadas: contasConsultadas.size, totais, pendencias,
         falhas, conexoesSemContas, instituicoesRepetidas: [...instituicoesRepetidas] },
     };

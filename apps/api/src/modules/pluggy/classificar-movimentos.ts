@@ -10,7 +10,7 @@ export type Movimento = {
   transacao: PluggyTransacao;
 };
 
-type Lancamento = {
+export type Lancamento = {
   id: string;
   contaId: string;
   data: DataISO;
@@ -19,8 +19,9 @@ type Lancamento = {
 };
 
 export type MovimentoClassificado =
-  | (Lancamento & { tipo: "receita" | "gasto"; fatura?: string })
-  | (Lancamento & { tipo: "transferencia"; contaDestinoId: string; idDestino: string })
+  | (Lancamento & { tipo: "receita" | "gasto"; fatura?: string; favorecido?: string })
+  | (Lancamento & { tipo: "transferencia"; contaDestinoId: string; idDestino: string; fatura?: string })
+  | (Lancamento & { tipo: "evidencia_pagamento_cartao"; fatura?: string })
   | { id: string; tipo: "revisao"; motivo: string }
   | { id: string; tipo: "pagamento_cartao"; fatura: string; contaId: string; data: DataISO; centavos: number };
 
@@ -61,7 +62,9 @@ export function classificarMovimentos(movimentos: Movimento[], inicio: DataISO, 
   const resultado: MovimentoClassificado[] = [];
   for (const { conta, transacao } of movimentos) {
     const { id, status } = transacao;
-    if (status !== "POSTED" || candidatos.has(id)) continue;
+    // Crédito PENDING no cartão não é lançado: serve de evidência para o débito bancário correspondente.
+    const evidencia = status === "PENDING" && conta.type === "CREDIT" && transacao.type === "CREDIT";
+    if ((status !== "POSTED" && !evidencia) || candidatos.has(id)) continue;
     const data = dataISO.safeParse(transacao.date.slice(0, 10)).data;
     if (data && (data < inicio || data > hoje)) continue;
     const valor = transacao.amountInAccountCurrency ?? (transacao.currencyCode === "BRL" ? transacao.amount : null);
@@ -111,7 +114,8 @@ export function classificarMovimentos(movimentos: Movimento[], inicio: DataISO, 
     const credito = transacao.type === "CREDIT";
     if (conta.type === "CREDIT") {
       const fatura = transacao.creditCardMetadata?.billId;
-      if (!fatura) resultado.push({ id, tipo: "revisao", motivo: "sem_fatura" });
+      if (transacao.status === "PENDING") resultado.push({ ...lancamento, tipo: "evidencia_pagamento_cartao", ...(fatura && { fatura }) });
+      else if (!fatura) resultado.push({ id, tipo: "revisao", motivo: "sem_fatura" });
       else if (credito && operacao === "PAGAMENTO_FATURA") resultado.push({ ...lancamento, tipo: "pagamento_cartao", fatura });
       else resultado.push({ ...lancamento, tipo: "gasto", fatura, centavos: credito ? -lancamento.centavos : lancamento.centavos });
     } else if (pertenceAoTitular(dados) || origensPorCredito.has(id) || (destinosPorDebito.get(id)?.length ?? 0) > 0) {
@@ -121,7 +125,7 @@ export function classificarMovimentos(movimentos: Movimento[], inicio: DataISO, 
     } else if ((operacao === "PIX" && (!dados.documentoOrigem || !dados.documentoDestino)) || (credito && !["PIX", "FOLHA_PAGAMENTO", "DEPOSITO", "RENDIMENTO_APLIC_FINANCEIRA"].includes(operacao))) {
       resultado.push({ id, tipo: "revisao", motivo: "natureza_nao_confirmada" });
     } else {
-      resultado.push({ ...lancamento, tipo: credito ? "receita" : "gasto" });
+      resultado.push({ ...lancamento, tipo: credito ? "receita" : "gasto", ...(!credito && dados.documentoDestino && { favorecido: dados.documentoDestino }) });
     }
   }
   return resultado;

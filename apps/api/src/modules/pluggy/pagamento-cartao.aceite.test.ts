@@ -1,0 +1,483 @@
+// Testes de aceite (pagamento de fatura de cartão × conciliação). Escritos ANTES da implementação:
+// todos devem falhar hoje por comportamento, não por erro de importação.
+// Os nomes de motivo ("evidencia_pagamento_cartao", "pagamento_cartao_ambiguo",
+// "pagamento_cartao_valor_divergente") são propostas a aprovar junto com os testes.
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { criarUsuario, limparBanco, prepararBanco, TEMPO_PREPARO_MS } from "../../../test/db";
+import { PrismaService } from "../../common/prisma.service";
+import { SincronizacaoCreditoService } from "../loans/sincronizacao-credito.service";
+import { PreviaSincronizacaoService } from "./previa-sincronizacao.service";
+import { SincronizacaoMovimentosService } from "./sincronizacao-movimentos.service";
+
+const banco = new PrismaService();
+const ITEM_BB = "550e8400-e29b-41d4-a716-446655440001";
+const ITEM_MP = "550e8400-e29b-41d4-a716-446655440002";
+const ITEM_AMEX = "550e8400-e29b-41d4-a716-446655440003";
+const relogio = { hoje: () => "2026-12-20" };
+const configuracao = ["PLUGGY_CLIENT_ID", "PLUGGY_CLIENT_SECRET", "PLUGGY_ITEM_IDS", "PLUGGY_MOVIMENTOS_DESDE"] as const;
+const titular = { documentNumber: { value: "11122233344" } };
+
+type Cenario = { contas: Record<string, unknown[]>; movimentos: Record<string, unknown[]>; faturas: Record<string, unknown[]> };
+let cenario: Cenario;
+let anterior: (readonly [string, string | undefined])[];
+let fetchReal: typeof fetch;
+
+beforeAll(prepararBanco, TEMPO_PREPARO_MS);
+afterAll(() => banco.$disconnect());
+beforeEach(() => {
+  anterior = configuracao.map((chave) => [chave, process.env[chave]] as const);
+  Object.assign(process.env, { PLUGGY_CLIENT_ID: "cliente-teste", PLUGGY_CLIENT_SECRET: "segredo-teste", PLUGGY_MOVIMENTOS_DESDE: "2026-11-01" });
+  delete process.env.PLUGGY_ITEM_IDS;
+  fetchReal = globalThis.fetch;
+  globalThis.fetch = (async (entrada: string) => {
+    const url = new URL(String(entrada));
+    const chave = (nome: string) => url.searchParams.get(nome) ?? "";
+    if (url.pathname === "/auth") return Response.json({ apiKey: "chave-teste" });
+    if (url.pathname === "/accounts") return Response.json({ results: cenario.contas[chave("itemId")] ?? [] });
+    if (url.pathname === "/v2/transactions") return Response.json({ results: cenario.movimentos[chave("accountId")] ?? [], next: null });
+    if (url.pathname === "/bills") return Response.json({ results: cenario.faturas[chave("accountId")] ?? [], totalPages: 1 });
+    throw new Error(`Caminho não previsto: ${url.pathname}`);
+  }) as typeof fetch;
+});
+afterEach(() => {
+  globalThis.fetch = fetchReal;
+  for (const [chave, valor] of anterior) {
+    if (valor === undefined) delete process.env[chave];
+    else process.env[chave] = valor;
+  }
+});
+
+// ---- Fixtures anonimizadas no formato da Pluggy ----------------------------------------------
+const contaBancaria = (id: string, nome: string) => ({ id, type: "BANK", name: nome, currencyCode: "BRL", balance: 602.39 });
+const contaCartao = (id: string) => ({ id, type: "CREDIT", name: `Cartão ${id}`, currencyCode: "BRL" });
+const base = { currencyCode: "BRL", status: "POSTED" };
+
+const debitoBancario = (id: string, date: string, valor: number, description = "Pagto cartão crédito") =>
+  ({ ...base, id, date, description, amount: -valor, type: "DEBIT" });
+const compra = (id: string, date: string, valor: number, billId: string) =>
+  ({ ...base, id, date, description: `Compra ${id}`, amount: valor, type: "DEBIT", creditCardMetadata: { billId } });
+const pagamentoNoCartao = (id: string, date: string, valor: number, billId: string, status = "POSTED") =>
+  ({ ...base, id, date, status, description: "Pagamento recebido", amount: -valor, type: "CREDIT", operationType: "PAGAMENTO_FATURA", creditCardMetadata: { billId } });
+
+type Compras = { valores?: number[]; total?: number | null; fechamento?: string; vencimento?: string; pagamentos?: unknown[] };
+/** Cartão com fatura de dezembro (fecha 03/12, vence 10/12) e compras de novembro; o total padrão é a soma das compras. */
+function cartao(id: string, { valores = [500, 350.98, 200], total, fechamento = "2026-12-03", vencimento = "2026-12-10", pagamentos }: Compras = {}) {
+  const fatura = `fatura-${id}`;
+  const datas = ["2026-11-05", "2026-11-12", "2026-11-20"];
+  return {
+    compras: valores.map((valor, i) => compra(`${id}-c${i + 1}`, datas[i] ?? "2026-11-25", valor, fatura)),
+    fatura: { id: fatura, totalAmount: total ?? Math.round(valores.reduce((a, b) => a + b, 0) * 100) / 100,
+      totalAmountCurrencyCode: "BRL", billClosingDate: fechamento, dueDate: vencimento, ...(pagamentos && { payments: pagamentos }) },
+  };
+}
+
+/** Banco do Brasil: uma conta, um cartão, e os movimentos pedidos em cada ponta. */
+function cenarioBB(
+  { bancarios = [], creditos = [], compras }: { bancarios?: unknown[]; creditos?: unknown[]; compras?: Compras },
+  id = "cartao-bb",
+): Cenario {
+  const { compras: lista, fatura } = cartao(id, compras);
+  return {
+    contas: { [ITEM_BB]: [contaBancaria("conta-bb", "Conta Corrente BB"), contaCartao(id)] },
+    movimentos: { "conta-bb": bancarios, [id]: [...lista, ...creditos] },
+    faturas: { [id]: [fatura] },
+  };
+}
+
+async function preparar(novo: Cenario, cartoes = ["cartao-bb"]) {
+  cenario = novo;
+  await limparBanco(banco);
+  const userId = await criarUsuario(banco);
+  for (const itemId of Object.keys(novo.contas)) await banco.pluggyConnection.create({ data: { userId, itemId, instituicao: "Banco de teste" } });
+  for (const pluggyId of cartoes) {
+    await banco.account.create({ data: { userId, nome: `Cartão ${pluggyId}`, tipo: "cartao",
+      creditCard: { create: { diaFechamento: 3, diaVencimento: 10, limite: 500000, pluggyId } } } });
+  }
+  const previa = new PreviaSincronizacaoService(banco, relogio);
+  return new SincronizacaoMovimentosService(banco, relogio, previa, new SincronizacaoCreditoService(banco));
+}
+
+/** Estado persistido sem datas de gravação, para comparar execuções. */
+async function estado() {
+  const [transacoes, faturas, movimentos] = await Promise.all([
+    banco.transaction.findMany({ orderBy: { externalId: "asc" },
+      select: { id: true, externalId: true, tipo: true, status: true, valorCentavos: true, accountId: true, contaDestinoId: true, invoiceId: true } }),
+    banco.invoice.findMany({ orderBy: { mesReferencia: "asc" }, select: { id: true, accountId: true, mesReferencia: true, status: true } }),
+    banco.pluggyMovimento.findMany({ orderBy: { externalId: "asc" }, select: { externalId: true, motivo: true, centavos: true } }),
+  ]);
+  return { transacoes, faturas, movimentos };
+}
+type Estado = Awaited<ReturnType<typeof estado>>;
+const gastos = (e: Estado) => e.transacoes.filter(({ tipo }) => tipo === "gasto");
+const somaGastos = (e: Estado) => gastos(e).reduce((soma, { valorCentavos }) => soma + valorCentavos, 0);
+const transferencias = (e: Estado) => e.transacoes.filter(({ tipo }) => tipo === "transferencia");
+const faturasPagas = (e: Estado) => e.faturas.filter(({ status }) => status === "paga");
+const motivo = (e: Estado, id: string) => e.movimentos.find(({ externalId }) => externalId === id)?.motivo;
+const virouGasto = (e: Estado, id: string) => e.transacoes.some(({ externalId, tipo }) => externalId === id && tipo === "gasto");
+
+const DEBITO = debitoBancario("debito-bb", "2026-12-02", 1050.98);
+const CREDITO_PENDENTE = pagamentoNoCartao("credito-cartao", "2026-12-01", 1050.98, "fatura-cartao-bb", "PENDING");
+
+describe("(A) caso BB: débito bancário + crédito PENDING no cartão", () => {
+  test("o débito vira transferência para o cartão, nunca gasto", async () => {
+    const servico = await preparar(cenarioBB({ bancarios: [DEBITO], creditos: [CREDITO_PENDENTE] }));
+    await servico.executar();
+    const e = await estado();
+    const cartaoConta = await banco.account.findFirstOrThrow({ where: { tipo: "cartao" } });
+    expect(virouGasto(e, "debito-bb")).toBe(false);
+    expect(e.transacoes.filter(({ externalId }) => externalId === "debito-bb"))
+      .toMatchObject([{ tipo: "transferencia", valorCentavos: 105098, contaDestinoId: cartaoConta.id }]);
+    // O crédito PENDING nunca vira lançamento próprio: a transferência é a única linha do pagamento.
+    expect(e.transacoes.some(({ externalId }) => externalId === "credito-cartao")).toBe(false);
+    expect(motivo(e, "debito-bb")).toBe("transferencia_vinculada");
+    expect(motivo(e, "credito-cartao")).toBe("transferencia_vinculada");
+  });
+
+  test("crédito PENDING sozinho fica no staging como evidência e o débito que chega depois é pareado", async () => {
+    const servico = await preparar(cenarioBB({ creditos: [CREDITO_PENDENTE] }));
+    await servico.executar();
+    let e = await estado();
+    expect(motivo(e, "credito-cartao")).toBe("evidencia_pagamento_cartao");
+    expect(e.transacoes.some(({ externalId }) => externalId === "credito-cartao")).toBe(false);
+    expect(transferencias(e)).toEqual([]);
+
+    cenario.movimentos["conta-bb"] = [DEBITO];
+    await servico.executar();
+    e = await estado();
+    expect(transferencias(e)).toHaveLength(1);
+    expect(virouGasto(e, "debito-bb")).toBe(false);
+  });
+
+  test("com a quitação informada em payments[] o débito continua transferência e nada é contado duas vezes", async () => {
+    const pagamentos = [{ id: "pg1", amount: 1050.98, currencyCode: "BRL", valueType: "FULL_PAYMENT", paymentDate: "2026-12-04" }];
+    const servico = await preparar(cenarioBB({ bancarios: [DEBITO], creditos: [CREDITO_PENDENTE], compras: { pagamentos } }));
+    await servico.executar();
+    const e = await estado();
+    expect(virouGasto(e, "debito-bb")).toBe(false);
+    expect(somaGastos(e)).toBe(105098); // só as compras do cartão
+  });
+});
+
+describe("(B) fatura paga por conciliação exige evidência tripla, sem depender de payments[]", () => {
+  test("débito BANK + crédito no cartão + valor = total: fatura paga e compras liberadas", async () => {
+    const servico = await preparar(cenarioBB({ bancarios: [DEBITO], creditos: [CREDITO_PENDENTE] }));
+    await servico.executar();
+    const e = await estado();
+    expect(e.faturas).toMatchObject([{ mesReferencia: "2026-12", status: "paga" }]);
+    const compras = e.transacoes.filter(({ externalId }) => externalId?.startsWith("cartao-bb-c"));
+    expect(compras).toHaveLength(3);
+    expect(compras.every(({ tipo, invoiceId }) => tipo === "gasto" && invoiceId === e.faturas[0]?.id)).toBe(true);
+    expect(somaGastos(e)).toBe(105098);
+  });
+
+  test("sem crédito no cartão a fatura não é paga: fica fechada com as compras", async () => {
+    const servico = await preparar(cenarioBB({ bancarios: [DEBITO] }));
+    await servico.executar();
+    const e = await estado();
+    expect(e.faturas).toMatchObject([{ mesReferencia: "2026-12", status: "fechada" }]);
+    expect(transferencias(e)).toEqual([]);
+  });
+
+  test("crédito a 6 dias do débito não forma par: fatura continua fechada", async () => {
+    const servico = await preparar(cenarioBB({ bancarios: [DEBITO], creditos: [pagamentoNoCartao("credito-cartao", "2026-11-26", 1050.98, "fatura-cartao-bb")] }));
+    await servico.executar();
+    const e = await estado();
+    expect(e.faturas).toMatchObject([{ status: "fechada" }]);
+    expect(transferencias(e)).toEqual([]);
+  });
+
+  test("crédito a exatamente 5 dias do débito ainda forma par", async () => {
+    const servico = await preparar(cenarioBB({ bancarios: [DEBITO], creditos: [pagamentoNoCartao("credito-cartao", "2026-11-27", 1050.98, "fatura-cartao-bb")] }));
+    await servico.executar();
+    const e = await estado();
+    expect(e.faturas).toMatchObject([{ status: "paga" }]);
+    expect(transferencias(e)).toHaveLength(1);
+  });
+
+  test("valor igual à soma das compras vale mesmo quando o total da fatura difere (juros, encargos)", async () => {
+    const servico = await preparar(cenarioBB({ bancarios: [DEBITO], creditos: [CREDITO_PENDENTE], compras: { total: 1100.5 } }));
+    await servico.executar();
+    const e = await estado();
+    expect(e.faturas).toMatchObject([{ status: "paga" }]);
+    expect(virouGasto(e, "debito-bb")).toBe(false);
+  });
+});
+
+describe("(C) idempotência", () => {
+  test("rodar de novo, e depois do crédito passar de PENDING a POSTED, não duplica nem altera nada", async () => {
+    const servico = await preparar(cenarioBB({ bancarios: [DEBITO], creditos: [CREDITO_PENDENTE] }));
+    await servico.executar();
+    const primeiro = await estado();
+    expect(transferencias(primeiro)).toHaveLength(1); // o resultado precisa estar certo, não só estável
+    expect(faturasPagas(primeiro)).toHaveLength(1);
+
+    expect(await servico.executar()).toMatchObject({ lancados: 0 });
+    expect(await estado()).toEqual(primeiro);
+
+    cenario.movimentos["cartao-bb"] = cenario.movimentos["cartao-bb"]!.map((m) =>
+      (m as { id: string }).id === "credito-cartao" ? { ...(m as object), status: "POSTED" } : m);
+    expect(await servico.executar()).toMatchObject({ lancados: 0 });
+    const depois = await estado();
+    expect(depois.transacoes).toEqual(primeiro.transacoes);
+    expect(depois.faturas).toEqual(primeiro.faturas);
+    expect(transferencias(depois)).toHaveLength(1);
+    expect(somaGastos(depois)).toBe(105098);
+  });
+});
+
+// Pagamento antecipado: o dinheiro sai de OUTRA instituição (PIX para o emissor do cartão) e casa com o
+// crédito "Pagamento recebido" do cartão. Só a identificação do favorecido (CNPJ do emissor) permite conciliar.
+const CNPJ_BRADESCO = "60746948000112";
+const pixPara = (id: string, date: string, valor: number, descricao: string, documento: string) => ({
+  ...base, id, date, description: descricao, amount: -valor, type: "DEBIT", operationType: "PIX",
+  paymentData: { payer: titular, receiver: { documentNumber: { value: documento } } },
+});
+function cenarioAmex(pix: unknown[], creditos: unknown[], total = 1800): Cenario {
+  const { compras, fatura } = cartao("cartao-amex", { valores: [1000, 800], total });
+  return {
+    contas: { [ITEM_MP]: [contaBancaria("conta-mp", "Conta Mercado Pago")],
+      [ITEM_AMEX]: [{ ...contaCartao("cartao-amex"), name: "Cartão Amex Bradesco" }] },
+    movimentos: { "conta-mp": pix, "cartao-amex": [...compras, ...creditos] },
+    faturas: { "cartao-amex": [fatura] },
+  };
+}
+const CREDITO_AMEX = pagamentoNoCartao("amex-pgto", "2026-12-05", 500, "fatura-cartao-amex");
+
+describe("(D) pagamento do cartão feito por outra instituição", () => {
+  test("D1: PIX de R$ 500 sem identificar o emissor casa com um crédito do cartão: vai para revisão, não vira gasto", async () => {
+    const servico = await preparar(cenarioAmex([pixPara("pix-1", "2026-12-04", 500, "Pix enviado VOLNA", "22233344455")], [CREDITO_AMEX]), ["cartao-amex"]);
+    await servico.executar();
+    const e = await estado();
+    expect(motivo(e, "pix-1")).toBe("pagamento_cartao_entre_instituicoes");
+    expect(virouGasto(e, "pix-1")).toBe(false);
+    expect(transferencias(e)).toEqual([]);
+  });
+
+  test("D2: PIX para o CNPJ do emissor (Bradesco) vira transferência para o cartão; fatura não é paga se o valor difere do total", async () => {
+    const servico = await preparar(cenarioAmex([pixPara("pix-1", "2026-12-04", 500, "Pix enviado BANCO BRADESCO S.A.", CNPJ_BRADESCO)], [CREDITO_AMEX]), ["cartao-amex"]);
+    await servico.executar();
+    const e = await estado();
+    const cartaoConta = await banco.account.findFirstOrThrow({ where: { tipo: "cartao" } });
+    expect(virouGasto(e, "pix-1")).toBe(false);
+    expect(transferencias(e)).toMatchObject([{ externalId: "pix-1", valorCentavos: 50000, contaDestinoId: cartaoConta.id }]);
+    expect(faturasPagas(e)).toEqual([]);
+    expect(e.faturas).toMatchObject([{ status: "fechada" }]);
+  });
+
+  test("D2b: PIX para o emissor com valor igual ao total da fatura também quita a fatura", async () => {
+    const servico = await preparar(cenarioAmex([pixPara("pix-1", "2026-12-04", 1800, "Pix enviado BANCO BRADESCO S.A.", CNPJ_BRADESCO)],
+      [pagamentoNoCartao("amex-pgto", "2026-12-05", 1800, "fatura-cartao-amex")]), ["cartao-amex"]);
+    await servico.executar();
+    const e = await estado();
+    expect(transferencias(e)).toHaveLength(1);
+    expect(e.faturas).toMatchObject([{ status: "paga" }]);
+  });
+
+  test("D3: três PIX iguais para dois créditos iguais: tudo em revisão ambígua, nada automático", async () => {
+    const pix = ["2026-12-03", "2026-12-04", "2026-12-04"].map((data, i) =>
+      pixPara(`pix-${i + 1}`, data, 500, "Pix enviado BANCO BRADESCO S.A.", CNPJ_BRADESCO));
+    const servico = await preparar(cenarioAmex(pix, [CREDITO_AMEX, pagamentoNoCartao("amex-pgto-2", "2026-12-06", 500, "fatura-cartao-amex")]), ["cartao-amex"]);
+    await servico.executar();
+    const e = await estado();
+    expect(["pix-1", "pix-2", "pix-3"].map((id) => motivo(e, id))).toEqual(Array(3).fill("pagamento_cartao_ambiguo"));
+    expect(transferencias(e)).toEqual([]);
+    expect(gastos(e).some(({ externalId }) => externalId?.startsWith("pix-"))).toBe(false);
+  });
+
+  test("D4: PIX de gateway (VOLNA, PAYPAG) de R$ 500 sem crédito de cartão correspondente segue como gasto [já passa hoje: protege contra regressão]", async () => {
+    const servico = await preparar(cenarioAmex([
+      pixPara("pix-1", "2026-12-04", 500, "Pix enviado VOLNA", "22233344455"),
+      pixPara("pix-2", "2026-12-04", 500, "Pix enviado PAYPAG", "33344455566"),
+    ], []), ["cartao-amex"]);
+    await servico.executar();
+    const e = await estado();
+    expect(["pix-1", "pix-2"].map((id) => motivo(e, id))).toEqual(["lancado", "lancado"]);
+    expect(["pix-1", "pix-2"].every((id) => virouGasto(e, id))).toBe(true);
+  });
+});
+
+describe("(E) dois candidatos iguais vão para revisão, nunca para conciliação automática", () => {
+  test("dois débitos iguais para um só crédito no cartão", async () => {
+    const servico = await preparar(cenarioBB({
+      bancarios: [debitoBancario("debito-1", "2026-12-02", 500), debitoBancario("debito-2", "2026-12-03", 500)],
+      creditos: [pagamentoNoCartao("credito-cartao", "2026-12-01", 500, "fatura-cartao-bb")],
+      compras: { valores: [500] },
+    }));
+    await servico.executar();
+    const e = await estado();
+    expect(transferencias(e)).toEqual([]);
+    expect(faturasPagas(e)).toEqual([]);
+    expect(["debito-1", "debito-2"].map((id) => motivo(e, id))).toEqual(["pagamento_cartao_ambiguo", "pagamento_cartao_ambiguo"]);
+    expect(virouGasto(e, "debito-1") || virouGasto(e, "debito-2")).toBe(false);
+  });
+
+  test("um débito para dois cartões com crédito igual", async () => {
+    const um = cartao("cartao-bb", { valores: [500] });
+    const dois = cartao("cartao-bb2", { valores: [500] });
+    const servico = await preparar({
+      contas: { [ITEM_BB]: [contaBancaria("conta-bb", "Conta Corrente BB"), contaCartao("cartao-bb"), contaCartao("cartao-bb2")] },
+      movimentos: {
+        "conta-bb": [debitoBancario("debito-bb", "2026-12-02", 500)],
+        "cartao-bb": [...um.compras, pagamentoNoCartao("credito-1", "2026-12-01", 500, um.fatura.id)],
+        "cartao-bb2": [...dois.compras, pagamentoNoCartao("credito-2", "2026-12-01", 500, dois.fatura.id)],
+      },
+      faturas: { "cartao-bb": [um.fatura], "cartao-bb2": [dois.fatura] },
+    }, ["cartao-bb", "cartao-bb2"]);
+    await servico.executar();
+    const e = await estado();
+    expect(transferencias(e)).toEqual([]);
+    expect(faturasPagas(e)).toEqual([]);
+    expect(motivo(e, "debito-bb")).toBe("pagamento_cartao_ambiguo");
+    expect(virouGasto(e, "debito-bb")).toBe(false);
+  });
+});
+
+describe("(F) pagamento parcial e excedente não quitam a fatura nem viram gasto", () => {
+  test.each([["parcial", 500], ["excedente", 1200]])("pagamento %s de R$ %d fica em revisão com motivo e a fatura segue fechada", async (_nome, valor) => {
+    const servico = await preparar(cenarioBB({
+      bancarios: [debitoBancario("debito-bb", "2026-12-02", valor)],
+      creditos: [pagamentoNoCartao("credito-cartao", "2026-12-01", valor, "fatura-cartao-bb")],
+    }));
+    await servico.executar();
+    const e = await estado();
+    expect(virouGasto(e, "debito-bb")).toBe(false);
+    expect(motivo(e, "debito-bb")).toBe("pagamento_cartao_valor_divergente");
+    expect(transferencias(e)).toEqual([]);
+    expect(e.faturas).toMatchObject([{ status: "fechada" }]);
+  });
+});
+
+describe("(G) compras de fatura não paga entram na invoice e não duplicam com o pagamento", () => {
+  test("fatura fechada e ainda não paga: compras comprometem a projeção", async () => {
+    const servico = await preparar(cenarioBB({}));
+    await servico.executar();
+    const e = await estado();
+    expect(e.faturas).toMatchObject([{ mesReferencia: "2026-12", status: "fechada" }]);
+    expect(gastos(e)).toHaveLength(3);
+    expect(gastos(e).every(({ invoiceId }) => invoiceId === e.faturas[0]?.id)).toBe(true);
+    expect(somaGastos(e)).toBe(105098);
+  });
+
+  test("fatura ainda aberta (fechamento futuro) fica com status aberta", async () => {
+    const servico = await preparar(cenarioBB({ compras: { fechamento: "2026-12-26", vencimento: "2027-01-03" } }));
+    await servico.executar();
+    const e = await estado();
+    expect(e.faturas).toMatchObject([{ mesReferencia: "2027-01", status: "aberta" }]);
+    expect(somaGastos(e)).toBe(105098);
+  });
+
+  test("o pagamento que chega depois reaproveita as mesmas compras: total gasto não muda", async () => {
+    const servico = await preparar(cenarioBB({}));
+    await servico.executar();
+    const antes = await estado();
+    expect(somaGastos(antes)).toBe(105098);
+
+    cenario.movimentos["conta-bb"] = [DEBITO];
+    cenario.movimentos["cartao-bb"] = [...cenario.movimentos["cartao-bb"]!, CREDITO_PENDENTE];
+    await servico.executar();
+    const depois = await estado();
+    expect(gastos(depois).map(({ id }) => id).sort()).toEqual(gastos(antes).map(({ id }) => id).sort());
+    expect(somaGastos(depois)).toBe(105098);
+    expect(faturasPagas(depois)).toHaveLength(1);
+    expect(transferencias(depois)).toHaveLength(1);
+  });
+});
+
+describe("(H) falhas ao marcar a fatura impedem a transferência", () => {
+  test("fatura sem data de fechamento: o par fica em revisão com o motivo e nenhuma transferência é criada", async () => {
+    const novo = cenarioBB({ bancarios: [DEBITO], creditos: [CREDITO_PENDENTE] });
+    delete (novo.faturas["cartao-bb"]![0] as { billClosingDate?: string }).billClosingDate;
+    const servico = await preparar(novo);
+    await servico.executar();
+    const e = await estado();
+    expect(transferencias(e)).toEqual([]);
+    expect(motivo(e, "debito-bb")).toBe("fatura_sem_datas_confirmadas");
+    expect(motivo(e, "credito-cartao")).toBe("fatura_sem_datas_confirmadas");
+    expect(virouGasto(e, "debito-bb")).toBe(false);
+  });
+
+  test("invoice local com lançamento manual: o par fica em revisão, a invoice não muda e nenhuma transferência é criada", async () => {
+    const servico = await preparar(cenarioBB({ bancarios: [DEBITO], creditos: [CREDITO_PENDENTE] }));
+    const conta = await banco.account.findFirstOrThrow({ where: { tipo: "cartao" } });
+    const invoice = await banco.invoice.create({ data: { accountId: conta.id, mesReferencia: "2026-12", status: "fechada",
+      dataFechamento: new Date("2026-12-03"), dataVencimento: new Date("2026-12-10") } });
+    await banco.transaction.create({ data: { userId: conta.userId, accountId: conta.id, invoiceId: invoice.id, tipo: "gasto",
+      valorCentavos: 1000, descricao: "Compra manual", dataCompra: new Date("2026-11-30"), mesCompetencia: "2026-12", status: "confirmada", origem: "web" } });
+    await servico.executar();
+    const e = await estado();
+    expect(transferencias(e)).toEqual([]);
+    expect(motivo(e, "debito-bb")).toBe("fatura_local_divergente");
+    expect(motivo(e, "credito-cartao")).toBe("fatura_local_divergente");
+    expect(e.faturas).toMatchObject([{ id: invoice.id, status: "fechada" }]);
+    expect(virouGasto(e, "debito-bb")).toBe(false);
+  });
+});
+
+describe("(I) ordem entre compras e pagamento, com a trilha gravada na invoice", () => {
+  const trilha = { conciliacaoMotivo: expect.any(String), conciliacaoDebitoId: "debito-bb", conciliacaoCreditoId: "credito-cartao" };
+
+  test("compras primeiro, pagamento depois [pode já passar hoje: protege contra regressão]", async () => {
+    const servico = await preparar(cenarioBB({}));
+    await servico.executar();
+    const antes = await banco.invoice.findFirstOrThrow();
+    cenario.movimentos["conta-bb"] = [DEBITO];
+    cenario.movimentos["cartao-bb"] = [...cenario.movimentos["cartao-bb"]!, CREDITO_PENDENTE];
+    await servico.executar();
+    expect(await banco.invoice.findMany()).toMatchObject([{ id: antes.id, status: "paga", ...trilha }]);
+    expect(somaGastos(await estado())).toBe(105098);
+  });
+
+  test("pagamento primeiro (fatura ainda sem compras no extrato), compras depois [pode já passar hoje]", async () => {
+    const servico = await preparar(cenarioBB({ bancarios: [DEBITO], creditos: [CREDITO_PENDENTE], compras: { valores: [], total: 1050.98 } }));
+    await servico.executar();
+    const antes = await banco.invoice.findFirstOrThrow();
+    expect(antes).toMatchObject({ status: "paga", ...trilha });
+    cenario.movimentos["cartao-bb"] = [...cartao("cartao-bb").compras, CREDITO_PENDENTE];
+    await servico.executar();
+    const e = await estado();
+    expect(e.faturas).toMatchObject([{ id: antes.id, status: "paga" }]);
+    expect(gastos(e).every(({ invoiceId }) => invoiceId === antes.id)).toBe(true);
+    expect(somaGastos(e)).toBe(105098);
+    expect(transferencias(e)).toHaveLength(1);
+  });
+});
+
+describe("(J) compras fora da janela PLUGGY_MOVIMENTOS_DESDE não podem fabricar um casamento por soma", () => {
+  test("pagamento igual à soma só das compras visíveis (R$ 550,98) de uma fatura de R$ 1.050,98 não quita nem concilia", async () => {
+    process.env.PLUGGY_MOVIMENTOS_DESDE = "2026-11-15"; // as compras anteriores (R$ 500) ficam fora do extrato lido
+    const { fatura } = cartao("cartao-bb", { valores: [], total: 1050.98 });
+    const servico = await preparar({
+      contas: { [ITEM_BB]: [contaBancaria("conta-bb", "Conta Corrente BB"), contaCartao("cartao-bb")] },
+      movimentos: {
+        "conta-bb": [debitoBancario("debito-bb", "2026-12-02", 550.98)],
+        "cartao-bb": [compra("w1", "2026-11-20", 350.98, fatura.id), compra("w2", "2026-11-25", 200, fatura.id),
+          pagamentoNoCartao("credito-cartao", "2026-12-01", 550.98, fatura.id)],
+      },
+      faturas: { "cartao-bb": [fatura] },
+    });
+    await servico.executar();
+    const e = await estado();
+    expect(transferencias(e)).toEqual([]);
+    expect(faturasPagas(e)).toEqual([]);
+    expect(motivo(e, "debito-bb")).toBe("pagamento_cartao_valor_divergente");
+    expect(virouGasto(e, "debito-bb")).toBe(false);
+  });
+  test("fechamento em 31/03 com janela desde 01/03: o ciclo começou em fevereiro, então a soma visível não casa", async () => {
+    process.env.PLUGGY_MOVIMENTOS_DESDE = "2026-03-01";
+    const { fatura } = cartao("cartao-bb", { valores: [], total: 1050.98, fechamento: "2026-03-31", vencimento: "2026-04-07" });
+    const servico = await preparar({
+      contas: { [ITEM_BB]: [contaBancaria("conta-bb", "Conta Corrente BB"), contaCartao("cartao-bb")] },
+      movimentos: {
+        "conta-bb": [debitoBancario("debito-bb", "2026-04-02", 550.98)],
+        "cartao-bb": [compra("w1", "2026-03-05", 350.98, fatura.id), compra("w2", "2026-03-10", 200, fatura.id),
+          pagamentoNoCartao("credito-cartao", "2026-04-01", 550.98, fatura.id)],
+      },
+      faturas: { "cartao-bb": [fatura] },
+    });
+    await servico.executar();
+    const e = await estado();
+    expect(transferencias(e)).toEqual([]);
+    expect(faturasPagas(e)).toEqual([]);
+    expect(motivo(e, "debito-bb")).toBe("pagamento_cartao_valor_divergente");
+  });
+});

@@ -13,6 +13,7 @@ import { PreviaSincronizacaoService } from "./previa-sincronizacao.service";
 import { guardarSaldos, saldoInformado } from "./saldos-pluggy.service";
 import type { MovimentoClassificado } from "./classificar-movimentos";
 import { MOTIVOS_RESOLVIDOS } from "./conciliacao-pluggy.service";
+import { MOTIVO_CONCILIACAO_TRIPLA, MOTIVO_EVIDENCIA } from "./pagamento-fatura-conciliacao";
 import { pagamentosCompartilhados, situacaoPagamento, valorPagoDaFatura } from "./pagamentos-fatura-pluggy";
 
 const dataISO = z.iso.date();
@@ -132,7 +133,7 @@ export class SincronizacaoMovimentosService {
         if (atual.motivo !== motivo && !MOTIVOS_RESOLVIDOS.includes(atual.motivo)) {
           await tx.pluggyMovimento.update({ where: { userId_externalId: { userId, externalId: id } }, data: { motivo } });
         }
-        if (!MOTIVOS_RESOLVIDOS.includes(motivo)) pendentes++;
+        if (!MOTIVOS_RESOLVIDOS.includes(motivo) && motivo !== MOTIVO_EVIDENCIA) pendentes++;
       }
       if (virada) {
         if (!lancados || !pendentes) throw new Error("a primeira importação não atingiu os critérios da virada");
@@ -145,7 +146,7 @@ export class SincronizacaoMovimentosService {
   async pendentes(pagina: number) {
     const userId = await usuarioAtualId(this.prisma);
     const itens = await this.prisma.pluggyMovimento.findMany({
-      where: { userId, motivo: { notIn: MOTIVOS_RESOLVIDOS } },
+      where: { userId, motivo: { notIn: [...MOTIVOS_RESOLVIDOS, MOTIVO_EVIDENCIA] } },
       select: { externalId: true, contaNome: true, data: true, centavos: true, descricao: true, motivo: true },
       orderBy: [{ data: { sort: "desc", nulls: "last" } }, { externalId: "asc" }],
       skip: (pagina - 1) * 30, take: 31,
@@ -195,6 +196,7 @@ export class SincronizacaoMovimentosService {
     contas: ReadonlyMap<string, string>, categorias: ReadonlyMap<"receita" | "gasto", string>, coleta: Coleta,
   ): Promise<{ criados: number; motivo: string }> {
     if (registro.tipo === "revisao") return { criados: 0, motivo: registro.motivo };
+    if (registro.tipo === "evidencia_pagamento_cartao") return { criados: 0, motivo: MOTIVO_EVIDENCIA };
     if (registro.tipo === "pagamento_cartao") return { criados: 0, motivo: "pagamento_cartao_sem_origem_confirmada" };
     const accountId = contas.get(registro.contaId);
     const contaDestinoId = registro.tipo === "transferencia" ? contas.get(registro.contaDestinoId) : undefined;
@@ -203,26 +205,15 @@ export class SincronizacaoMovimentosService {
     let competencia = mesDe(registro.data);
     let invoiceId: string | undefined;
     if (registro.tipo === "gasto" && registro.fatura) {
-      const faturasDoCartao = coleta.origemPorConta.get(registro.contaId)?.faturas ?? [];
-      const fatura = faturasDoCartao.find(({ id }) => id === registro.fatura);
-      const fim = dataISO.safeParse(fatura?.dueDate?.slice(0, 10)).data;
-      const fecha = dataISO.safeParse(fatura?.billClosingDate?.slice(0, 10)).data;
-      if (!fatura || !fim || !fecha || fecha > fim) return { criados: 0, motivo: "fatura_sem_datas_confirmadas" };
-      competencia = mesDe(fim);
-      const pago = valorPagoDaFatura(fatura, this.relogio.hoje(), pagamentosCompartilhados(faturasDoCartao));
-      if (fatura.totalAmountCurrencyCode !== "BRL" || fatura.totalAmount == null ||
-          situacaoPagamento(centavos(fatura.totalAmount), pago) !== "paga") {
-        return { criados: 0, motivo: "fatura_sem_quitacao_confirmada" };
-      }
-      const invoice = await tx.invoice.upsert({
-        where: { accountId_mesReferencia: { accountId, mesReferencia: competencia } }, update: {},
-        create: { accountId, mesReferencia: competencia, dataFechamento: paraDate(fecha),
-          dataVencimento: paraDate(fim), status: "paga" },
-      });
-      if (invoice.status !== "paga" || +invoice.dataFechamento !== +paraDate(fecha) || +invoice.dataVencimento !== +paraDate(fim)) {
-        return { criados: 0, motivo: "fatura_local_divergente" };
-      }
-      invoiceId = invoice.id;
+      const invoice = await this.invoiceDaFatura(tx, accountId, registro.contaId, registro.fatura, coleta);
+      if ("motivo" in invoice) return { criados: 0, motivo: invoice.motivo };
+      competencia = invoice.competencia;
+      invoiceId = invoice.invoiceId;
+    }
+    if (registro.tipo === "transferencia" && registro.fatura && contaDestinoId) {
+      // Marca a fatura antes de criar a transferência: se a invoice local não puder ser atualizada, o par vai para revisão.
+      const invoice = await this.invoiceDaFatura(tx, contaDestinoId, registro.contaDestinoId, registro.fatura, coleta);
+      if ("motivo" in invoice) return { criados: 0, motivo: invoice.motivo };
     }
     const categoryId = registro.tipo === "transferencia" ? undefined : categorias.get(registro.tipo);
     const { count } = await tx.transaction.createMany({
@@ -233,5 +224,36 @@ export class SincronizacaoMovimentosService {
         dataCompra: paraDate(registro.data), mesCompetencia: competencia }],
     });
     return { criados: count, motivo: registro.tipo === "transferencia" ? "transferencia_vinculada" : "lancado" };
+  }
+
+  /** Cria ou atualiza a invoice local da fatura da Pluggy: paga (payments[] ou conciliação), fechada ou aberta. */
+  private async invoiceDaFatura(
+    tx: Prisma.TransactionClient, accountId: string, cartaoPluggyId: string, faturaId: string, coleta: Coleta,
+  ): Promise<{ invoiceId: string; competencia: string } | { motivo: string }> {
+    const faturas = coleta.origemPorConta.get(cartaoPluggyId)?.faturas ?? [];
+    const fatura = faturas.find(({ id }) => id === faturaId);
+    const fim = dataISO.safeParse(fatura?.dueDate?.slice(0, 10)).data;
+    const fecha = dataISO.safeParse(fatura?.billClosingDate?.slice(0, 10)).data;
+    if (!fatura || !fim || !fecha || fecha > fim) return { motivo: "fatura_sem_datas_confirmadas" };
+    const competencia = mesDe(fim);
+    const hoje = this.relogio.hoje();
+    const conciliada = coleta.faturasConciliadas.get(`${cartaoPluggyId}:${faturaId}`);
+    const pago = valorPagoDaFatura(fatura, hoje, pagamentosCompartilhados(faturas));
+    const quitada = !!conciliada || (fatura.totalAmountCurrencyCode === "BRL" && fatura.totalAmount != null &&
+      situacaoPagamento(centavos(fatura.totalAmount), pago) === "paga");
+    const trilha = conciliada ? { conciliacaoMotivo: MOTIVO_CONCILIACAO_TRIPLA,
+      conciliacaoDebitoId: conciliada.debitoId, conciliacaoCreditoId: conciliada.creditoId } : {};
+    let invoice = await tx.invoice.upsert({
+      where: { accountId_mesReferencia: { accountId, mesReferencia: competencia } }, update: {},
+      create: { accountId, mesReferencia: competencia, dataFechamento: paraDate(fecha), dataVencimento: paraDate(fim),
+        status: quitada ? "paga" : fecha > hoje ? "aberta" : "fechada", ...trilha },
+    });
+    if (+invoice.dataFechamento !== +paraDate(fecha) || +invoice.dataVencimento !== +paraDate(fim)) return { motivo: "fatura_local_divergente" };
+    if (quitada && invoice.status !== "paga") {
+      // Só promove a invoice se tudo nela veio da Pluggy; lançamentos manuais exigem decisão humana.
+      if (await tx.transaction.count({ where: { invoiceId: invoice.id, origem: { not: "pluggy" } } })) return { motivo: "fatura_local_divergente" };
+      invoice = await tx.invoice.update({ where: { id: invoice.id }, data: { status: "paga", ...trilha } });
+    }
+    return { invoiceId: invoice.id, competencia };
   }
 }

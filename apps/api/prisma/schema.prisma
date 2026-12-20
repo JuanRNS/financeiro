@@ -176,6 +176,10 @@ model Invoice {
   dataFechamento DateTime     @map("data_fechamento") @db.Date
   dataVencimento DateTime     @map("data_vencimento") @db.Date
   status         StatusFatura @default(aberta)
+  // Trilha de uma fatura marcada como paga por conciliação (débito bancário + crédito no cartão).
+  conciliacaoMotivo     String? @map("conciliacao_motivo")
+  conciliacaoDebitoId   String? @map("conciliacao_debito_id")
+  conciliacaoCreditoId  String? @map("conciliacao_credito_id")
   createdAt      DateTime     @default(now()) @map("created_at")
   updatedAt      DateTime     @updatedAt @map("updated_at")
 

@@ -666,7 +666,7 @@ describe("(L) Lote C", () => {
   });
 });
 
-// ---- Bloco M (aguardando aprovação): terceiro conhecido também na MESMA instituição, se o emissor está no mapa ----
+// ---- Bloco M: terceiro conhecido também na MESMA instituição, se o emissor está no mapa ----
 describe("(M) PIX para terceiro conhecido na mesma instituição", () => {
   test("M1: conta Bradesco, PIX de R$ 3.100 para um terceiro identificado (CPF) + crédito igual no cartão Bradesco: gasto lançado, não transferência", async () => {
     const servico = await preparar(cenarioBradesco([pixPara("pix-loja", "2026-12-15", 3100, "Pix enviado LOJA ALFA", "22233344455")], [ANTECIPADO]), ["cartao-br"]);
@@ -688,7 +688,7 @@ describe("(M) PIX para terceiro conhecido na mesma instituição", () => {
   });
 });
 
-// ---- Lote D (aguardando aprovação): desempate por evidência de vínculo ---------------------------------
+// ---- Lote D: desempate por evidência de vínculo ---------------------------------
 // Só vale quando valor, data (±5 dias) e cartão já batem; o horário vem do campo date do movimento.
 const MARCADOR = "PIX QR CODE DINAMICO - DES  RECEBTO PAGTO ANTEC G";
 const pixLivre = (id: string, date: string, valor: number, descricao: string) =>
@@ -772,7 +772,7 @@ describe("(N) Lote D: desempate por marcador de pagamento antecipado e por horá
     });
 });
 
-// ---- Lote E (aguardando aprovação): PIX entre contas do próprio usuário não disputam crédito de cartão ----
+// ---- Lote E: PIX entre contas do próprio usuário não disputam crédito de cartão ----
 // Contrapartida de conta: crédito em OUTRA conta BANK, mesmo valor, ±5 dias, e (proposta) horário real a até 60 s do
 // débito, par único dos dois lados. Os documentos e o referenceNumber não existem nesses PIX, então a regra atual de
 // transferência (referenceNumber ou documentos do titular) não os pareia hoje.
@@ -860,7 +860,7 @@ describe("(O) Lote E: transferência entre contas próprias x pagamento de cart�
   });
 });
 
-// ---- Lote F (aguardando aprovação): dados reais do Mercado Pago, crédito COM pagador igual ao do débito ----
+// ---- Lote F: dados reais do Mercado Pago, crédito COM pagador igual ao do débito ----
 // Débito Bradesco: payer = CPF do titular, receiver vazio. Crédito Mercado Pago: payer = mesmo CPF, receiver = titular.
 const debitoReal = (id: string, hora: string) => ({
   ...base, id, date: hora, description: "PIX ENVIADO - DES  Juan Ramalho Nascim", amount: -500, type: "DEBIT", operationType: "PIX",

@@ -32,7 +32,9 @@ const revisao = (id: string, motivo: string): MovimentoClassificado => ({ id, ti
  * Favorecido conhecido e diferente do CNPJ do emissor (emissor no mapa) é gasto, na mesma instituição ou não.
  * Com vários débitos disputando o mesmo crédito na mesma instituição, o marcador "PAGTO ANTEC" na descrição e o
  * horário a até 60 s do crédito (quando ele tem horário real) desempatam, mas só se sobrar um único débito; o
- * marcador sozinho nunca pareia. Entre instituições, sem favorecido vai para revisão e só o CNPJ do emissor
+ * marcador sozinho nunca pareia. Transferência entre contas próprias pareada só por horário prevalece sobre o
+ * cartão, exceto quando o lado do cartão também é único (evidência concorrente): os dois lados vão para
+ * revisão ambígua. Entre instituições, sem favorecido vai para revisão e só o CNPJ do emissor
  * disputa os créditos. Por cartão e valor, se esses débitos são no máximo os créditos, todos são pareados
  * (por id); senão todos ficam ambíguos. PIX sem favorecido não pareado volta para revisão por natureza não
  * confirmada. Nenhum caso com candidato vira gasto, exceto o terceiro conhecido.
@@ -41,7 +43,7 @@ export function conciliarPagamentosDeFatura(registros: MovimentoClassificado[], 
   const creditos = registros.filter((r): r is MovimentoClassificado & Credito =>
     r.tipo === "pagamento_cartao" || r.tipo === "evidencia_pagamento_cartao");
   const debitos = registros.filter((r): r is Debito => r.tipo === "gasto" && origem.get(r.contaId)?.conta.type === "BANK");
-  const entre = (d: Debito, c: Credito) => origem.get(d.contaId)?.itemId !== origem.get(c.contaId)?.itemId;
+  const entre = (d: { contaId: string }, c: Credito) => origem.get(d.contaId)?.itemId !== origem.get(c.contaId)?.itemId;
   const compete = (d: Debito, c: Credito) => !entre(d, c) ||
     (!!d.favorecido && d.favorecido === CNPJ_DO_EMISSOR[origem.get(c.contaId)?.instituicao ?? ""]);
   const porId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
@@ -72,6 +74,21 @@ export function conciliarPagamentosDeFatura(registros: MovimentoClassificado[], 
   for (const lista of candidatos.values()) for (const { id } of lista) debitosPorCredito.set(id, (debitosPorCredito.get(id) ?? 0) + 1);
 
   const substitutos = new Map<string, MovimentoClassificado>();
+  const extras: MovimentoClassificado[] = [];
+  // Transferência entre contas pareada só por horário (sem documentos): vale mais que o cartão, a menos que o lado do
+  // cartão também seja único (1 crédito candidato e nenhum outro débito disputando-o): evidência concorrente => revisão.
+  const proprias = registros.filter((r): r is Extract<MovimentoClassificado, { tipo: "transferencia" }> => r.tipo === "transferencia" && !!r.pareadoPorHorario);
+  const creditosDaPropria = new Map(proprias.map((t) => [t.id, creditos.filter((c) => !entre(t, c) && t.centavos === c.centavos &&
+    Math.abs(Date.parse(t.data) - Date.parse(c.data)) <= JANELA_MS)]));
+  const propriasPorCredito = new Map<string, number>();
+  for (const lista of creditosDaPropria.values()) for (const { id } of lista) propriasPorCredito.set(id, (propriasPorCredito.get(id) ?? 0) + 1);
+  for (const t of proprias) {
+    const lista = creditosDaPropria.get(t.id) ?? [];
+    const [credito] = lista;
+    if (lista.length !== 1 || !credito || (debitosPorCredito.get(credito.id) ?? 0) + (propriasPorCredito.get(credito.id) ?? 0) !== 1) continue;
+    substitutos.set(t.id, revisao(t.id, "pagamento_cartao_ambiguo"));
+    extras.push(revisao(t.idDestino, "pagamento_cartao_ambiguo")); // a contrapartida deixa de estar vinculada
+  }
   const pareados = new Set<string>();
   const conciliadas = new Map<string, FaturaConciliada>();
   const faturasQueBatem = (d: Debito, credito: Credito) => {
@@ -144,7 +161,7 @@ export function conciliarPagamentosDeFatura(registros: MovimentoClassificado[], 
     if (d.naoConfirmado && !substitutos.has(d.id)) substitutos.set(d.id, revisao(d.id, "natureza_nao_confirmada"));
   }
   return {
-    classificados: registros.filter(({ id }) => !pareados.has(id)).map((r) => substitutos.get(r.id) ?? r),
+    classificados: [...registros.filter(({ id }) => !pareados.has(id)).map((r) => substitutos.get(r.id) ?? r), ...extras],
     conciliadas,
   };
 }

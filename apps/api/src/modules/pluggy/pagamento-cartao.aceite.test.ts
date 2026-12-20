@@ -771,3 +771,91 @@ describe("(N) Lote D: desempate por marcador de pagamento antecipado e por horá
       expect(await estado()).toEqual(primeiro);
     });
 });
+
+// ---- Lote E (aguardando aprovação): PIX entre contas do próprio usuário não disputam crédito de cartão ----
+// Contrapartida de conta: crédito em OUTRA conta BANK, mesmo valor, ±5 dias, e (proposta) horário real a até 60 s do
+// débito, par único dos dois lados. Os documentos e o referenceNumber não existem nesses PIX, então a regra atual de
+// transferência (referenceNumber ou documentos do titular) não os pareia hoje.
+const pixProprio = (id: string, date: string, valor: number) => pixLivre(id, date, valor, "PIX ENVIADO - DES  Juan Ramalho Nascim");
+const pixRecebido = (id: string, date: string, valor: number) =>
+  ({ ...base, id, date, description: "Pix recebido JUAN RAMALHO", amount: valor, type: "CREDIT", operationType: "PIX" });
+function cenarioE(debitosBradesco: unknown[], creditosMp: unknown[], creditosCartao: unknown[]): Cenario {
+  const c = cenarioBradesco(debitosBradesco, creditosCartao);
+  c.contas[ITEM_MP] = [contaBancaria("conta-mp", "Conta Mercado Pago")];
+  c.movimentos["conta-mp"] = creditosMp;
+  return c;
+}
+const CREDITO_CARTAO_E = creditoCartao("cred", "2026-12-12T12:00:00.000Z", 500);
+const proprios = [
+  ["own-1", "2026-12-10T10:00:00.000Z", "2026-12-10T10:00:00.900Z"],
+  ["own-2", "2026-12-12T15:30:10.000Z", "2026-12-12T15:30:10.400Z"],
+  ["own-3", "2026-12-14T21:45:30.000Z", "2026-12-14T21:45:31.100Z"],
+] as const;
+const debitosProprios = () => proprios.map(([id, hora]) => pixProprio(id, hora, 500));
+const creditosMpProprios = () => proprios.map(([id, , hora]) => pixRecebido(`mp-${id}`, hora, 500));
+const QR_ANTEC = pixLivre("qr-antec", "2026-12-12T12:00:00.000Z", 500, MARCADOR);
+const contaMp = () => banco.account.findFirstOrThrow({ where: { pluggyContaId: "conta-mp" } });
+
+describe("(O) Lote E: transferência entre contas próprias x pagamento de cartão", () => {
+  test("O1: débito com contrapartida única de conta E candidato único de cartão (evidência concorrente): não escolhe, fica ambíguo", async () => {
+    const servico = await preparar(cenarioE([pixProprio("own-1", "2026-12-15T23:23:44.000Z", 500)],
+      [pixRecebido("mp-own-1", "2026-12-15T23:23:44.900Z", 500)], [creditoCartao("cred", "2026-12-15T10:00:00.000Z", 500)]), ["cartao-br"]);
+    await servico.executar();
+    const e = await estado();
+    expect(motivo(e, "own-1")).toBe("pagamento_cartao_ambiguo");
+    expect(transferencias(e)).toEqual([]);
+    expect(virouGasto(e, "own-1")).toBe(false);
+  });
+
+  test("O2: o mesmo PIX próprio SEM crédito de cartão vira transferência entre contas (Bradesco -> Mercado Pago)", async () => {
+    const servico = await preparar(cenarioE([pixProprio("own-1", "2026-12-15T23:23:44.000Z", 500)],
+      [pixRecebido("mp-own-1", "2026-12-15T23:23:44.900Z", 500)], []), ["cartao-br"]);
+    await servico.executar();
+    const e = await estado();
+    expect(transferencias(e)).toMatchObject([{ externalId: "own-1", valorCentavos: 50000, contaDestinoId: (await contaMp()).id }]);
+    expect(motivo(e, "mp-own-1")).toBe("transferencia_vinculada");
+    expect(virouGasto(e, "own-1")).toBe(false);
+  });
+
+  test("O3: 3 PIX próprios (cada um com sua contrapartida) + 1 PIX QR 'PAGTO ANTEC' + 1 crédito de cartão: os 3 viram transferência entre contas e o QR pareia com o cartão", async () => {
+    const servico = await preparar(cenarioE([...debitosProprios(), QR_ANTEC], creditosMpProprios(), [CREDITO_CARTAO_E]), ["cartao-br"]);
+    await servico.executar();
+    const e = await estado();
+    const cartaoConta = await banco.account.findFirstOrThrow({ where: { tipo: "cartao" } });
+    const mp = await contaMp();
+    expect(transferencias(e).map(({ externalId, contaDestinoId }) => `${externalId}>${contaDestinoId}`).sort()).toEqual(
+      [`own-1>${mp.id}`, `own-2>${mp.id}`, `own-3>${mp.id}`, `qr-antec>${cartaoConta.id}`].sort());
+    expect(faturasPagas(e)).toEqual([]);
+  });
+
+  test("O3b: 3 PIX próprios, cada um com contrapartida, e 1 crédito de cartão (sem QR): os 3 saem da disputa e viram transferência entre contas, não ambíguos", async () => {
+    const servico = await preparar(cenarioE(debitosProprios(), creditosMpProprios(), [CREDITO_CARTAO_E]), ["cartao-br"]);
+    await servico.executar();
+    const e = await estado();
+    const mp = await contaMp();
+    expect(idsTransferidos(e)).toEqual(["own-1", "own-2", "own-3"]);
+    expect(transferencias(e).every(({ contaDestinoId }) => contaDestinoId === mp.id)).toBe(true);
+    expect(motivo(e, "cred")).not.toBe("transferencia_vinculada"); // o crédito do cartão fica sem par
+  });
+
+  test("O3c: PIX sem contrapartida de conta (ou contrapartida a mais de 60 s) continua competindo por crédito de cartão como hoje [já passa hoje: guarda]", async () => {
+    const servico = await preparar(cenarioE([pixProprio("own-1", "2026-12-12T12:00:00.000Z", 500)],
+      [pixRecebido("mp-own-1", "2026-12-12T18:00:00.000Z", 500)], [CREDITO_CARTAO_E]), ["cartao-br"]);
+    await servico.executar();
+    const e = await estado();
+    expect(transferencias(e)).toMatchObject([{ externalId: "own-1" }]); // pareia com o cartão (único dos dois lados)
+    expect(transferencias(e)[0]?.contaDestinoId).toBe((await banco.account.findFirstOrThrow({ where: { tipo: "cartao" } })).id);
+  });
+
+  test.each([
+    ["O2 (só contas)", () => cenarioE([pixProprio("own-1", "2026-12-15T23:23:44.000Z", 500)], [pixRecebido("mp-own-1", "2026-12-15T23:23:44.900Z", 500)], []), 1],
+    ["O3 (contas + QR de cartão)", () => cenarioE([...debitosProprios(), QR_ANTEC], creditosMpProprios(), [CREDITO_CARTAO_E]), 4],
+  ])("O4: %s é idempotente: a segunda execução não cria nem altera nada", async (_nome, cenarioDe, esperadas) => {
+    const servico = await preparar(cenarioDe(), ["cartao-br"]);
+    await servico.executar();
+    const primeiro = await estado();
+    expect(transferencias(primeiro)).toHaveLength(esperadas); // estável e correto
+    expect(await servico.executar()).toMatchObject({ lancados: 0 });
+    expect(await estado()).toEqual(primeiro);
+  });
+});

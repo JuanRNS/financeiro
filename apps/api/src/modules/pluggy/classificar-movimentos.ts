@@ -23,7 +23,7 @@ export type Lancamento = {
 
 export type MovimentoClassificado =
   | (Lancamento & { tipo: "receita" | "gasto"; fatura?: string; favorecido?: string; naoConfirmado?: true })
-  | (Lancamento & { tipo: "transferencia"; contaDestinoId: string; idDestino: string; fatura?: string })
+  | (Lancamento & { tipo: "transferencia"; contaDestinoId: string; idDestino: string; fatura?: string; pareadoPorHorario?: true })
   | (Lancamento & { tipo: "evidencia_pagamento_cartao"; fatura?: string })
   | { id: string; tipo: "revisao"; motivo: string }
   | { id: string; tipo: "pagamento_cartao"; fatura: string } & Pick<Lancamento, "contaId" | "data" | "centavos" | "instante" | "temHorario">;
@@ -56,14 +56,32 @@ function pertenceAoTitular(dados: Candidato): boolean {
   return dados.documentoOrigem !== null && dados.documentoOrigem === dados.documentoDestino;
 }
 
+function mesmoTitular(debito: Candidato, credito: Candidato): boolean {
+  return pertenceAoTitular(debito) && pertenceAoTitular(credito) && debito.documentoOrigem === credito.documentoOrigem;
+}
+
+/** PIX sem favorecido/pagador identificados: só o horário real (<= 60 s) dos dois lados sustenta a contrapartida. */
+function semDocumentos(debito: Candidato, credito: Candidato): boolean {
+  const { temHorario: aHora, instante: a } = debito.lancamento;
+  const { temHorario: bHora, instante: b } = credito.lancamento;
+  return debito.transacao.operationType === "PIX" && credito.transacao.operationType === "PIX"
+    && !debito.documentoDestino && !credito.documentoOrigem && aHora && bHora && Math.abs(a - b) <= 60_000;
+}
+
 function corresponde(debito: Candidato, credito: Candidato): boolean {
   const de = debito.transacao.paymentData?.referenceNumber;
   const para = credito.transacao.paymentData?.referenceNumber;
   return debito.conta.id !== credito.conta.id
     && debito.lancamento.centavos === credito.lancamento.centavos
     && datasProximas(debito.lancamento.data, credito.lancamento.data)
-    && (de && para ? de === para : pertenceAoTitular(debito)
-      && pertenceAoTitular(credito) && debito.documentoOrigem === credito.documentoOrigem);
+    && (de && para ? de === para : mesmoTitular(debito, credito) || semDocumentos(debito, credito));
+}
+
+/** Par aceito só pelo horário (sem referência nem documentos); a conciliação de cartão o trata como evidência mais fraca. */
+function viaHorario(debito: Candidato, credito: Candidato): boolean {
+  const de = debito.transacao.paymentData?.referenceNumber;
+  const para = credito.transacao.paymentData?.referenceNumber;
+  return !(de && para) && !mesmoTitular(debito, credito);
 }
 
 export function classificarMovimentos(movimentos: Movimento[], inicio: DataISO, hoje: DataISO): MovimentoClassificado[] {
@@ -101,8 +119,12 @@ export function classificarMovimentos(movimentos: Movimento[], inicio: DataISO, 
   const creditosPareados = new Set<string>();
   const destinosPorDebito = new Map(saidas.map((saida) => [saida.transacao.id, entradas.filter((entrada) => corresponde(saida, entrada))]));
   const origensPorCredito = new Map<string, number>();
-  for (const destinos of destinosPorDebito.values()) {
-    for (const { transacao } of destinos) origensPorCredito.set(transacao.id, (origensPorCredito.get(transacao.id) ?? 0) + 1);
+  const origensPorDocumento = new Set<string>(); // créditos com algum débito casado por documento ou referência
+  for (const saida of saidas) {
+    for (const entrada of destinosPorDebito.get(saida.transacao.id) ?? []) {
+      origensPorCredito.set(entrada.transacao.id, (origensPorCredito.get(entrada.transacao.id) ?? 0) + 1);
+      if (!viaHorario(saida, entrada)) origensPorDocumento.add(entrada.transacao.id);
+    }
   }
 
   for (const saida of saidas) {
@@ -113,6 +135,7 @@ export function classificarMovimentos(movimentos: Movimento[], inicio: DataISO, 
     creditosPareados.add(destino.transacao.id);
     resultado.push({
       ...saida.lancamento, tipo: "transferencia", contaDestinoId: destino.conta.id, idDestino: destino.transacao.id,
+      ...(viaHorario(saida, destino) && { pareadoPorHorario: true as const }),
     });
   }
 
@@ -127,7 +150,8 @@ export function classificarMovimentos(movimentos: Movimento[], inicio: DataISO, 
       else if (!fatura) resultado.push({ id, tipo: "revisao", motivo: "sem_fatura" });
       else if (credito && operacao === "PAGAMENTO_FATURA") resultado.push({ ...lancamento, tipo: "pagamento_cartao", fatura });
       else resultado.push({ ...lancamento, tipo: "gasto", fatura, centavos: credito ? -lancamento.centavos : lancamento.centavos });
-    } else if (pertenceAoTitular(dados) || origensPorCredito.has(id) || (destinosPorDebito.get(id)?.length ?? 0) > 0) {
+    } else if (pertenceAoTitular(dados) || origensPorDocumento.has(id) ||
+        (destinosPorDebito.get(id) ?? []).some((destino) => !viaHorario(dados, destino))) {
       resultado.push({ id, tipo: "revisao", motivo: "transferencia_sem_par_unico" });
     } else if (["OPERACAO_CREDITO", "RESGATE_APLIC_FINANCEIRA", "APLIC_FINANCEIRA", "PORTABILIDADE_SALARIO", "TRANSFERENCIA_MESMA_INSTITUICAO"].includes(operacao)) {
       resultado.push({ id, tipo: "revisao", motivo: "natureza_financeira_especial" });

@@ -10,6 +10,7 @@ import { paraDate } from "../transactions/datas";
 import { SincronizacaoCreditoService } from "../loans/sincronizacao-credito.service";
 import { itensConfigurados } from "./itens-configurados";
 import { PreviaSincronizacaoService } from "./previa-sincronizacao.service";
+import { guardarSaldos, saldoInformado } from "./saldos-pluggy.service";
 import type { MovimentoClassificado } from "./classificar-movimentos";
 
 const dataISO = z.iso.date();
@@ -17,6 +18,10 @@ const centavos = (valor: number) => Math.round(valor * 100);
 const cabeNoBanco = (valor: number) => Number.isInteger(valor) && valor >= -2_147_483_648 && valor <= 2_147_483_647;
 type Coleta = Awaited<ReturnType<PreviaSincronizacaoService["coletar"]>>;
 type Registro = Omit<Prisma.PluggyMovimentoCreateManyInput, "motivo">;
+type IntegracaoInicial = {
+  excluirItemDaColeta: string;
+  concluir: (tx: Prisma.TransactionClient, userId: string) => Promise<void>;
+};
 
 @Injectable()
 export class SincronizacaoMovimentosService {
@@ -45,11 +50,14 @@ export class SincronizacaoMovimentosService {
     }
   }
 
-  async executar() {
+  async executar(virada?: IntegracaoInicial) {
     const inicio = dataISO.safeParse(process.env.PLUGGY_MOVIMENTOS_DESDE).data;
     if (!inicio) throw new BadRequestException("configure PLUGGY_MOVIMENTOS_DESDE antes de registrar movimentos");
     const userId = await usuarioAtualId(this.prisma);
-    const coleta = await this.previa.coletar(inicio, await itensConfigurados(this.prisma, userId), true);
+    const itens = await itensConfigurados(this.prisma, userId);
+    if (virada) itens.delete(virada.excluirItemDaColeta);
+    const coleta = await this.previa.coletar(inicio, itens, true);
+    if (!virada) await guardarSaldos(this.prisma, userId, coleta.contasBancarias);
     if (coleta.resumo.falhas || coleta.resumo.conexoesSemContas || !coleta.origemPorConta.size) {
       return { lancados: 0, pendentes: 0, falhas: coleta.resumo.falhas + coleta.resumo.conexoesSemContas, coletaIncompleta: true };
     }
@@ -117,6 +125,10 @@ export class SincronizacaoMovimentosService {
         }
         if (!["lancado", "transferencia_vinculada"].includes(motivo)) pendentes++;
       }
+      if (virada) {
+        if (!lancados || !pendentes) throw new Error("a primeira importação não atingiu os critérios da virada");
+        await virada.concluir(tx, userId);
+      }
       return { lancados, pendentes, falhas: 0, coletaIncompleta: false };
     }, { timeout: 60_000 });
   }
@@ -163,7 +175,7 @@ export class SincronizacaoMovimentosService {
       }
       if (!cabeNoBanco(saldoInicial)) continue;
       const nome = `${instituicao} · ${conta.name} · ${id.slice(-8)}`;
-      const salva = await tx.account.create({ data: { userId, tipo: "corrente", nome, pluggyContaId: id, saldoInicial } });
+      const salva = await tx.account.create({ data: { userId, tipo: "corrente", nome, pluggyContaId: id, saldoInicial, ...saldoInformado(conta) } });
       contas.set(id, salva.id);
     }
     return contas;

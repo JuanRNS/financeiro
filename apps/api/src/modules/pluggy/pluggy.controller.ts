@@ -8,6 +8,7 @@ import { ConexoesService } from "./conexoes.service";
 import { EntradasPluggyService } from "./entradas-pluggy.service";
 import { PreviaSincronizacaoService } from "./previa-sincronizacao.service";
 import { SincronizacaoMovimentosService } from "./sincronizacao-movimentos.service";
+import { SaldosPluggyService } from "./saldos-pluggy.service";
 
 @Controller("pluggy")
 export class PluggyController {
@@ -17,6 +18,7 @@ export class PluggyController {
     private readonly entradas: EntradasPluggyService,
     private readonly previa: PreviaSincronizacaoService,
     private readonly movimentos: SincronizacaoMovimentosService,
+    private readonly saldos: SaldosPluggyService,
   ) {}
 
   @Get("conexoes")
@@ -80,6 +82,12 @@ export class PluggyController {
   @Header("Cache-Control", "no-store")
   sincronizarMovimentos() {
     return this.movimentos.executar();
+  }
+
+  @Post("saldos/atualizar")
+  @Header("Cache-Control", "no-store")
+  atualizarSaldos() {
+    return this.saldos.atualizar();
   }
 
   @Post("connect-token")

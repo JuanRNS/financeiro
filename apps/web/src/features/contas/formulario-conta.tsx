@@ -37,6 +37,7 @@ export function FormularioConta({ alvo, aoFechar }: { alvo: Conta | null; aoFech
 
   const acao = useAcao((corpo: unknown) => (alvo ? api.atualizar(`accounts/${alvo.id}`, corpo) : api.criar("accounts", corpo)), aoFechar);
   const cartao = tipo === "cartao";
+  const saldoEditavel = !cartao && alvo?.saldoOrigem !== "pluggy";
 
   function enviar() {
     const leituraLimite = limite.trim() ? lerSaldo(limite) : { ok: false as const, erro: "informe o limite" };
@@ -48,12 +49,12 @@ export function FormularioConta({ alvo, aoFechar }: { alvo: Conta | null; aoFech
     };
     const saldoInicialCentavos = cartao || !leituraSaldo.ok ? 0 : leituraSaldo.centavos;
     const resultado = alvo
-      ? contaAtualizarSchema.safeParse({ nome, ...(cartao ? { cartao: dadosCartao } : { saldoInicialCentavos }) })
+      ? contaAtualizarSchema.safeParse({ nome, ...(cartao && { cartao: dadosCartao }), ...(saldoEditavel && { saldoInicialCentavos }) })
       : contaCriarSchema.safeParse({ nome, tipo, saldoInicialCentavos, ...(cartao && { cartao: dadosCartao }) });
     const novos: ErrosDeCampo = {
       ...(resultado.success ? {} : errosPorCampo(resultado.error)),
       ...(cartao && !limiteFlexivel && !leituraLimite.ok && { "cartao.limiteCentavos": leituraLimite.erro }),
-      ...(!cartao && !leituraSaldo.ok && { saldoInicialCentavos: leituraSaldo.erro }),
+      ...(saldoEditavel && !leituraSaldo.ok && { saldoInicialCentavos: leituraSaldo.erro }),
     };
     setErros(novos);
     if (resultado.success && Object.keys(novos).length === 0) acao.mutate(resultado.data);
@@ -79,7 +80,7 @@ export function FormularioConta({ alvo, aoFechar }: { alvo: Conta | null; aoFech
           erro={erros.tipo}
         />
       )}
-      {!cartao && (
+      {saldoEditavel && (
         <CampoValor
           id="conta-saldo"
           rotulo="Saldo inicial (R$)"

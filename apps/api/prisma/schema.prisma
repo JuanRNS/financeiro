@@ -82,6 +82,7 @@ model User {
   botMessages          BotMessage[]
   loans                Loan[]
   pluggyConnections    PluggyConnection[]
+  pluggyMovimentos     PluggyMovimento[]
 
   @@map("users")
 }
@@ -92,6 +93,7 @@ model Account {
   nome         String
   tipo         TipoConta
   saldoInicial Int       @default(0) @map("saldo_inicial")
+  pluggyContaId String?  @unique @map("pluggy_conta_id")
   ativo        Boolean   @default(true)
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
@@ -233,6 +235,7 @@ model Transaction {
   // Uma ocorrência por recorrência e data: o job diário fica idempotente. No cartão,
   // duas ocorrências podem cair na mesma fatura (mesmo mesCompetencia).
   @@unique([recurrenceId, dataCompra])
+  @@unique([userId, origem, externalId])
   @@index([userId, mesCompetencia])
   @@index([invoiceId])
   @@map("transactions")
@@ -304,9 +307,29 @@ model PluggyConnection {
   userId      String   @map("user_id")
   itemId      String   @map("item_id")
   instituicao String?
+  ativa       Boolean  @default(true)
   createdAt   DateTime @default(now()) @map("created_at")
   user        User     @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@id([userId, itemId])
   @@map("pluggy_connections")
+}
+
+
+model PluggyMovimento {
+  userId      String    @map("user_id")
+  externalId  String    @map("external_id")
+  itemId      String    @map("item_id")
+  contaId     String    @map("conta_id")
+  contaNome   String    @map("conta_nome")
+  data        DateTime? @db.Date
+  centavos    Int?
+  descricao   String
+  motivo      String
+  recebidoEm  DateTime  @default(now()) @map("recebido_em")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([userId, externalId])
+  @@index([userId, data])
+  @@map("pluggy_movimentos")
 }

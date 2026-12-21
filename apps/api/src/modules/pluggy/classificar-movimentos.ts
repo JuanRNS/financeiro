@@ -1,0 +1,128 @@
+import type { DataISO } from "@financeiro/shared";
+import { z } from "zod";
+import type { PluggyConta, PluggyTransacao } from "./pluggy.tipos";
+
+const dataISO = z.iso.date();
+const DIA_MS = 86_400_000;
+
+export type Movimento = {
+  conta: Pick<PluggyConta, "id" | "type" | "currencyCode">;
+  transacao: PluggyTransacao;
+};
+
+type Lancamento = {
+  id: string;
+  contaId: string;
+  data: DataISO;
+  centavos: number;
+  descricao: string;
+};
+
+export type MovimentoClassificado =
+  | (Lancamento & { tipo: "receita" | "gasto"; fatura?: string })
+  | (Lancamento & { tipo: "transferencia"; contaDestinoId: string; idDestino: string })
+  | { id: string; tipo: "revisao"; motivo: string }
+  | { id: string; tipo: "pagamento_cartao"; fatura: string; contaId: string; data: DataISO; centavos: number };
+
+type Candidato = {
+  conta: Movimento["conta"];
+  transacao: PluggyTransacao;
+  lancamento: Lancamento;
+  documentoOrigem: string | null;
+  documentoDestino: string | null;
+};
+
+function documento(parte: NonNullable<PluggyTransacao["paymentData"]>["payer"]): string | null {
+  const valor = parte?.documentNumber;
+  const digitos = (typeof valor === "string" ? valor : valor?.value)?.replace(/\D/g, "");
+  return digitos?.length === 11 || digitos?.length === 14 ? digitos : null;
+}
+
+export function datasProximas(a: DataISO, b: DataISO): boolean {
+  return Math.abs(Date.parse(a) - Date.parse(b)) <= 3 * DIA_MS;
+}
+
+function pertenceAoTitular(dados: Candidato): boolean {
+  return dados.documentoOrigem !== null && dados.documentoOrigem === dados.documentoDestino;
+}
+
+function corresponde(debito: Candidato, credito: Candidato): boolean {
+  const de = debito.transacao.paymentData?.referenceNumber;
+  const para = credito.transacao.paymentData?.referenceNumber;
+  return debito.conta.id !== credito.conta.id
+    && debito.lancamento.centavos === credito.lancamento.centavos
+    && datasProximas(debito.lancamento.data, credito.lancamento.data)
+    && (de && para ? de === para : pertenceAoTitular(debito)
+      && pertenceAoTitular(credito) && debito.documentoOrigem === credito.documentoOrigem);
+}
+
+export function classificarMovimentos(movimentos: Movimento[], inicio: DataISO, hoje: DataISO): MovimentoClassificado[] {
+  const candidatos = new Map<string, Candidato>();
+  const resultado: MovimentoClassificado[] = [];
+  for (const { conta, transacao } of movimentos) {
+    const { id, status } = transacao;
+    if (status !== "POSTED" || candidatos.has(id)) continue;
+    const data = dataISO.safeParse(transacao.date.slice(0, 10)).data;
+    if (data && (data < inicio || data > hoje)) continue;
+    const valor = transacao.amountInAccountCurrency ?? (transacao.currencyCode === "BRL" ? transacao.amount : null);
+    const centavos = valor === null ? null : Math.round(Math.abs(valor) * 100);
+    if (!id || !data || conta.currencyCode !== "BRL" || !centavos || centavos > 2_147_483_647 ||
+        !["BANK", "CREDIT"].includes(conta.type) || !["CREDIT", "DEBIT"].includes(transacao.type)) {
+      resultado.push({ id, tipo: "revisao", motivo: "dados_incompletos" });
+      continue;
+    }
+    const credito = transacao.type === "CREDIT";
+    if (valor === null || (valor > 0) !== (conta.type === "BANK" ? credito : !credito)) {
+      resultado.push({ id, tipo: "revisao", motivo: "sinal_inconsistente" });
+      continue;
+    }
+    candidatos.set(id, {
+      conta, transacao, lancamento: { id, contaId: conta.id, data, centavos, descricao: transacao.description?.trim() || "Movimento bancário" },
+      documentoOrigem: documento(transacao.paymentData?.payer),
+      documentoDestino: documento(transacao.paymentData?.receiver),
+    });
+  }
+
+  const bancos = [...candidatos.values()].filter(({ conta }) => conta.type === "BANK");
+  const saidas = bancos.filter(({ transacao }) => transacao.type === "DEBIT");
+  const entradas = bancos.filter(({ transacao }) => transacao.type === "CREDIT");
+  const creditosPareados = new Set<string>();
+  const destinosPorDebito = new Map(saidas.map((saida) => [saida.transacao.id, entradas.filter((entrada) => corresponde(saida, entrada))]));
+  const origensPorCredito = new Map<string, number>();
+  for (const destinos of destinosPorDebito.values()) {
+    for (const { transacao } of destinos) origensPorCredito.set(transacao.id, (origensPorCredito.get(transacao.id) ?? 0) + 1);
+  }
+
+  for (const saida of saidas) {
+    const destinos = destinosPorDebito.get(saida.transacao.id) ?? [];
+    const destino = destinos[0];
+    if (!destino || destinos.length !== 1 || origensPorCredito.get(destino.transacao.id) !== 1) continue;
+    candidatos.delete(saida.transacao.id);
+    creditosPareados.add(destino.transacao.id);
+    resultado.push({
+      ...saida.lancamento, tipo: "transferencia", contaDestinoId: destino.conta.id, idDestino: destino.transacao.id,
+    });
+  }
+
+  for (const [id, dados] of candidatos) {
+    if (creditosPareados.has(id)) continue;
+    const { transacao, lancamento, conta } = dados;
+    const operacao = transacao.operationType ?? "";
+    const credito = transacao.type === "CREDIT";
+    if (conta.type === "CREDIT") {
+      const fatura = transacao.creditCardMetadata?.billId;
+      if (!fatura) resultado.push({ id, tipo: "revisao", motivo: "sem_fatura" });
+      else if (credito && operacao === "PAGAMENTO_FATURA") resultado.push({ ...lancamento, tipo: "pagamento_cartao", fatura });
+      else resultado.push({ ...lancamento, tipo: "gasto", fatura, centavos: credito ? -lancamento.centavos : lancamento.centavos });
+    } else if (pertenceAoTitular(dados) || origensPorCredito.has(id) || (destinosPorDebito.get(id)?.length ?? 0) > 0) {
+      resultado.push({ id, tipo: "revisao", motivo: "transferencia_sem_par_unico" });
+    } else if (["OPERACAO_CREDITO", "RESGATE_APLIC_FINANCEIRA", "APLIC_FINANCEIRA", "PORTABILIDADE_SALARIO", "TRANSFERENCIA_MESMA_INSTITUICAO"].includes(operacao)) {
+      resultado.push({ id, tipo: "revisao", motivo: "natureza_financeira_especial" });
+    } else if ((operacao === "PIX" && (!dados.documentoOrigem || !dados.documentoDestino)) || (credito && !["PIX", "FOLHA_PAGAMENTO", "DEPOSITO", "RENDIMENTO_APLIC_FINANCEIRA"].includes(operacao))) {
+      resultado.push({ id, tipo: "revisao", motivo: "natureza_nao_confirmada" });
+    } else {
+      resultado.push({ ...lancamento, tipo: credito ? "receita" : "gasto" });
+    }
+  }
+  return resultado;
+}

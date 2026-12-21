@@ -52,9 +52,12 @@ test("sincroniza o Banco PAN sem apelido e explica por que as outras conexões f
 
   const criarConta = mock(async () => ({}));
   const salvarContrato = mock(async () => ({}));
+  let desativado: string | undefined;
   const prisma = {
     user: { findFirst: async () => ({ id: "usuario-teste" }) },
-    pluggyConnection: { findMany: async () => CONEXOES.map((itemId) => ({ itemId, instituicao: null })) },
+    pluggyConnection: {
+      findMany: async () => CONEXOES.map((itemId) => ({ itemId, instituicao: null, ativa: itemId !== desativado })),
+    },
     $transaction: async (executar: (tx: unknown) => Promise<void>) => executar({
       $queryRaw: async () => [],
       creditCard: { findUnique: async () => null },
@@ -81,6 +84,13 @@ test("sincroniza o Banco PAN sem apelido e explica por que as outras conexões f
       create: expect.objectContaining({ instituicao: "Banco PAN", valorContratadoCentavos: 123456 }),
     }));
     expect(chamadas.filter((url) => url.pathname === "/loans").map((url) => url.searchParams.get("itemId"))).toEqual(["pan-principal"]);
+
+    chamadas.length = 0;
+    desativado = "pan-principal";
+    const comUmaConexao = await new SincronizacaoCreditoService(prisma).executar();
+    expect(comUmaConexao.motivosConexoesIgnoradas?.repetidas).toBe(0);
+    expect(chamadas.some((url) => url.searchParams.get("itemId") === desativado)).toBe(false);
+    expect(chamadas.filter((url) => url.pathname === "/loans").map((url) => url.searchParams.get("itemId"))).toEqual(["pan-repetido"]);
   } finally {
     globalThis.fetch = fetchAnterior;
     for (const [chave, valor] of envAnterior) {

@@ -234,6 +234,16 @@ Para publicar as imagens no GHCR e preparar a VPS com Cloudflare Tunnel, veja [d
 - **Web mostra erro 403:** o endereço usado no navegador não está na lista de hosts permitidos. Use `localhost:3100` ou `127.0.0.1:3100`, ou acrescente o endereço em `WEB_HOSTS_PERMITIDOS` e rode `docker compose up -d`.
 - **Web mostra erro 500 ou 502:** `API_STATIC_KEY` vazia no `.env`, ou a API ainda subindo. Confira `docker compose ps` e `docker compose logs api`.
 
+## Conexões e entradas bancárias do Meu Pluggy
+
+Na página **Pluggy**, use o final do ID para distinguir vínculos do mesmo banco. **Desativar** pausa as atualizações daquele vínculo no Financeiro e preserva os dados já importados. **Reativar** volta a incluí-lo nas próximas consultas. O consentimento bancário é administrado no Meu Pluggy.
+
+Em **Entradas bancárias**, selecione a conta de origem, a conta corrente correspondente no Financeiro e o período. Marque os créditos confirmados que correspondem a receitas e selecione uma categoria. A consulta sinaliza receitas ou transferências de mesmo valor na conta de destino com até três dias de diferença. Revise também transferências entre suas próprias contas antes de confirmar. Repetir a importação ignora entradas registradas anteriormente, inclusive se o lançamento foi cancelado.
+
+A importação automática usa `PLUGGY_MOVIMENTOS_DESDE` para definir a primeira data, inclusive, e consulta os vínculos ativos às 8h15, 12h15, 16h15 e 20h15 de Fortaleza. Em **Pendências da sincronização**, os movimentos sem classificação segura ficam disponíveis para consulta sem compor os totais. A agenda funciona com dados confirmados em reais. Compras de cartão só viram lançamentos quando a fatura de origem tem datas e quitação confirmadas pela Pluggy. A conciliação de pagamentos, transferências sem contraparte e outros movimentos depende dos dados que o banco fornece.
+
+A prévia de leitura em `GET /api/pluggy/sincronizacao/previa?inicio=2026-11-01` retorna contagens sem incluir descrições ou valores. Valide a prévia e a restauração do backup antes de substituir registros manuais. A importação e a exclusão de registros são operações distintas.
+
 ## Integração MCP (piloto de leitura)
 
 Veja [MCP Financeiro](docs/mcp-financeiro.md) para testar o conector independente de consulta, sem acesso de escrita nem sincronização de extratos.

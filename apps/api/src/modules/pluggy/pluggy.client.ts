@@ -21,6 +21,12 @@ const MAX_PAGINAS = 200;
 
 export type Buscar = (url: string, init: RequestInit) => Promise<Response>;
 
+export function clientePluggyConfigurado(): PluggyClient | null {
+  const clientId = process.env.PLUGGY_CLIENT_ID?.trim();
+  const clientSecret = process.env.PLUGGY_CLIENT_SECRET?.trim();
+  return clientId && clientSecret ? new PluggyClient({ clientId, clientSecret }) : null;
+}
+
 export class PluggyErro extends Error {
   constructor(
     mensagem: string,
@@ -68,6 +74,10 @@ export class PluggyClient {
 
   async contas(itemId: string): Promise<PluggyConta[]> {
     return (await this.get(`/accounts?itemId=${encodeURIComponent(itemId)}`, listaSchema(pluggyContaSchema))).results;
+  }
+
+  async itemDaConta(accountId: string): Promise<string> {
+    return (await this.get(`/accounts/${encodeURIComponent(accountId)}`, z.object({ itemId: z.string().min(1) }))).itemId.toLowerCase();
   }
 
   faturas(accountId: string): Promise<PluggyFatura[]> {

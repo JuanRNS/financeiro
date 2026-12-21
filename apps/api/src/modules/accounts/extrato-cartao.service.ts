@@ -4,6 +4,7 @@ import { z } from "zod";
 import { usuarioAtualId } from "../../common/current-user";
 import { PrismaService } from "../../common/prisma.service";
 import { Relogio } from "../../common/relogio";
+import { itensDesativados } from "../pluggy/itens-configurados";
 import { PluggyClient, PluggyErro } from "../pluggy/pluggy.client";
 
 const dataISO = z.iso.date();
@@ -33,6 +34,10 @@ export class ExtratoCartaoService {
     const pluggy = new PluggyClient({ clientId, clientSecret });
 
     try {
+      const desativados = await itensDesativados(this.prisma, userId);
+      if (desativados.size && desativados.has(await pluggy.itemDaConta(pluggyId))) {
+        throw new ServiceUnavailableException("a conexão Pluggy deste cartão está desativada");
+      }
       // O cliente reutiliza a chave gerada na primeira chamada.
       const faturas = await pluggy.faturas(pluggyId);
       const transacoes = await pluggy.transacoes(pluggyId, desde);

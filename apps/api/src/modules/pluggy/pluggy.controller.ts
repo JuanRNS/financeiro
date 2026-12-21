@@ -1,18 +1,37 @@
-import { Body, Controller, Get, Header, Post } from "@nestjs/common";
-import { conexaoPluggySchema } from "@financeiro/shared";
-import type { ConexaoPluggyDados } from "@financeiro/shared";
+import { Body, Controller, Get, Header, Param, Patch, Post, Query } from "@nestjs/common";
+import { conexaoPluggySchema, consultaEntradasPluggySchema, estadoConexaoPluggySchema, importarEntradasPluggySchema } from "@financeiro/shared";
+import type { ConexaoPluggyDados, ConsultaEntradasPluggyDados, EstadoConexaoPluggy, ImportarEntradasPluggyDados } from "@financeiro/shared";
+import { z } from "zod";
 import { ZodPipe } from "../../common/zod.pipe";
 import { FaturasPluggyService } from "./faturas-pluggy.service";
 import { ConexoesService } from "./conexoes.service";
+import { EntradasPluggyService } from "./entradas-pluggy.service";
+import { PreviaSincronizacaoService } from "./previa-sincronizacao.service";
+import { SincronizacaoMovimentosService } from "./sincronizacao-movimentos.service";
 
 @Controller("pluggy")
 export class PluggyController {
-  constructor(private readonly conexoes: ConexoesService, private readonly faturas: FaturasPluggyService) {}
+  constructor(
+    private readonly conexoes: ConexoesService,
+    private readonly faturas: FaturasPluggyService,
+    private readonly entradas: EntradasPluggyService,
+    private readonly previa: PreviaSincronizacaoService,
+    private readonly movimentos: SincronizacaoMovimentosService,
+  ) {}
 
   @Get("conexoes")
   @Header("Cache-Control", "no-store")
   listar() {
     return this.conexoes.listar();
+  }
+
+  @Patch("conexoes/:itemId")
+  @Header("Cache-Control", "no-store")
+  alterarEstado(
+    @Param("itemId", new ZodPipe(conexaoPluggySchema.shape.itemId)) itemId: string,
+    @Body(new ZodPipe(estadoConexaoPluggySchema)) dados: EstadoConexaoPluggy,
+  ) {
+    return this.conexoes.alterarEstado(itemId, dados.ativa);
   }
 
   @Get("faturas")
@@ -25,6 +44,42 @@ export class PluggyController {
   @Header("Cache-Control", "no-store")
   consultarFaturas() {
     return this.faturas.consultar();
+  }
+
+  @Get("entradas/contas")
+  @Header("Cache-Control", "no-store")
+  contasParaEntradas() {
+    return this.entradas.contas();
+  }
+
+  @Post("entradas/consultar")
+  @Header("Cache-Control", "no-store")
+  consultarEntradas(@Body(new ZodPipe(consultaEntradasPluggySchema)) dados: ConsultaEntradasPluggyDados) {
+    return this.entradas.consultar(dados);
+  }
+
+  @Post("entradas/importar")
+  @Header("Cache-Control", "no-store")
+  importarEntradas(@Body(new ZodPipe(importarEntradasPluggySchema)) dados: ImportarEntradasPluggyDados) {
+    return this.entradas.importar(dados);
+  }
+
+  @Get("sincronizacao/previa")
+  @Header("Cache-Control", "no-store")
+  previaSincronizacao(@Query("inicio", new ZodPipe(z.iso.date())) inicio: string) {
+    return this.previa.consultar(inicio);
+  }
+
+  @Get("sincronizacao/pendencias")
+  @Header("Cache-Control", "no-store")
+  pendencias(@Query("pagina", new ZodPipe(z.coerce.number().int().min(1).max(10_000).default(1))) pagina: number) {
+    return this.movimentos.pendentes(pagina);
+  }
+
+  @Post("sincronizacao/executar")
+  @Header("Cache-Control", "no-store")
+  sincronizarMovimentos() {
+    return this.movimentos.executar();
   }
 
   @Post("connect-token")

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dataSchema, idSchema } from "./comum";
 
 export const MEU_PLUGGY_CONNECTOR_ID = 200;
 
@@ -9,11 +10,16 @@ export const conexaoPluggySchema = z.object({
 });
 
 export type ConexaoPluggyDados = z.infer<typeof conexaoPluggySchema>;
+export const estadoConexaoPluggySchema = z.strictObject({ ativa: z.boolean() });
+export type EstadoConexaoPluggy = z.infer<typeof estadoConexaoPluggySchema>;
+
 export type ConexaoPluggy = {
   itemId: string;
   instituicao: string;
   status: string;
   consentimentoAte: string | null;
+  ativa: boolean;
+  criadaEm?: string | null;
 };
 
 export type ConexoesPluggy = {
@@ -33,3 +39,34 @@ export type FaturasPluggy = {
 };
 
 export type ConsultaFaturasPluggy = { consultados: number; faturas: number; falhas: number };
+
+export const consultaEntradasPluggySchema = z.strictObject({
+  itemId: conexaoPluggySchema.shape.itemId,
+  contaPluggyId: idSchema.max(200),
+  contaId: idSchema,
+  inicio: dataSchema,
+  fim: dataSchema,
+});
+export const importarEntradasPluggySchema = consultaEntradasPluggySchema.extend({
+  categoriaId: idSchema,
+  entradas: z.array(z.strictObject({
+    id: idSchema.max(200),
+    valorCentavos: z.number().int().positive().max(2_147_483_647),
+    data: dataSchema,
+  })).min(1).max(500),
+});
+
+export type ConsultaEntradasPluggyDados = z.infer<typeof consultaEntradasPluggySchema>;
+export type ImportarEntradasPluggyDados = z.infer<typeof importarEntradasPluggySchema>;
+export type ContasEntradasPluggy = {
+  contas: { itemId: string; id: string; instituicao: string; nome: string; final: string | null }[];
+  falhas: number;
+};
+export type EntradaPluggy = {
+  id: string;
+  valorCentavos: number;
+  data: z.infer<typeof dataSchema>;
+  descricao: string;
+  possivelDuplicata: boolean;
+};
+export type ImportacaoEntradasPluggy = { importadas: number; jaImportadas: number };

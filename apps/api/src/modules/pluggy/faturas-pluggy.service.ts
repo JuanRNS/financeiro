@@ -5,6 +5,7 @@ import { usuarioAtualId } from "../../common/current-user";
 import { PrismaService } from "../../common/prisma.service";
 import { Relogio } from "../../common/relogio";
 import { paraDataISO, paraDate } from "../transactions/datas";
+import { itensDesativados } from "./itens-configurados";
 import { PluggyClient, PluggyErro } from "./pluggy.client";
 import type { PluggyFatura } from "./pluggy.tipos";
 
@@ -67,6 +68,7 @@ export class FaturasPluggyService {
     if (!clientId || !clientSecret) return resultado;
 
     const userId = await usuarioAtualId(this.prisma);
+    const desativados = await itensDesativados(this.prisma, userId);
     const cartoes = await this.prisma.creditCard.findMany({
       where: { pluggyId: { not: null }, account: { userId, ativo: true } },
       select: { accountId: true, pluggyId: true },
@@ -77,6 +79,7 @@ export class FaturasPluggyService {
     for (const { accountId, pluggyId } of cartoes) {
       if (!pluggyId) continue;
       try {
+        if (desativados.size && desativados.has(await pluggy.itemDaConta(pluggyId))) continue;
         const faturas = new Map(
           (await pluggy.faturas(pluggyId)).flatMap((fatura) => {
             const dados = normalizarFatura(fatura, hoje);

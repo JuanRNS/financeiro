@@ -1,12 +1,13 @@
-import { usuarioAtualId } from "../src/common/current-user";
-import { PrismaService } from "../src/common/prisma.service";
-import { Relogio } from "../src/common/relogio";
-import type { Prisma } from "../src/generated/prisma/client";
-import { SincronizacaoCreditoService } from "../src/modules/loans/sincronizacao-credito.service";
-import { identificarInstituicao, itensConfigurados } from "../src/modules/pluggy/itens-configurados";
-import { clientePluggyConfigurado } from "../src/modules/pluggy/pluggy.client";
-import { PreviaSincronizacaoService } from "../src/modules/pluggy/previa-sincronizacao.service";
-import { SincronizacaoMovimentosService } from "../src/modules/pluggy/sincronizacao-movimentos.service";
+// Histórico: virada única executada em produção em 2026-12-20 (backup financeiro-antes-virada-20261220T173640Z). Fora do build; não rodar de novo.
+import { usuarioAtualId } from "../../src/common/current-user";
+import { PrismaService } from "../../src/common/prisma.service";
+import { Relogio } from "../../src/common/relogio";
+import type { Prisma } from "../../src/generated/prisma/client";
+import { SincronizacaoCreditoService } from "../../src/modules/loans/sincronizacao-credito.service";
+import { identificarInstituicao, itensConfigurados } from "../../src/modules/pluggy/itens-configurados";
+import { clientePluggyConfigurado } from "../../src/modules/pluggy/pluggy.client";
+import { PreviaSincronizacaoService } from "../../src/modules/pluggy/previa-sincronizacao.service";
+import { SincronizacaoMovimentosService } from "../../src/modules/pluggy/sincronizacao-movimentos.service";
 
 async function limparManuais(tx: Prisma.TransactionClient, userId: string, duplicado: string) {
   const cartoes = await tx.account.findMany({

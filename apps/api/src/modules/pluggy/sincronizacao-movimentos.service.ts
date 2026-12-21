@@ -13,6 +13,7 @@ import { PreviaSincronizacaoService } from "./previa-sincronizacao.service";
 import { guardarSaldos, saldoInformado } from "./saldos-pluggy.service";
 import type { MovimentoClassificado } from "./classificar-movimentos";
 import { MOTIVOS_RESOLVIDOS } from "./conciliacao-pluggy.service";
+import { pagamentosCompartilhados, situacaoPagamento, valorPagoDaFatura } from "./pagamentos-fatura-pluggy";
 
 const dataISO = z.iso.date();
 const centavos = (valor: number) => Math.round(valor * 100);
@@ -202,16 +203,17 @@ export class SincronizacaoMovimentosService {
     let competencia = mesDe(registro.data);
     let invoiceId: string | undefined;
     if (registro.tipo === "gasto" && registro.fatura) {
-      const fatura = coleta.origemPorConta.get(registro.contaId)?.faturas.find(({ id }) => id === registro.fatura);
+      const faturasDoCartao = coleta.origemPorConta.get(registro.contaId)?.faturas ?? [];
+      const fatura = faturasDoCartao.find(({ id }) => id === registro.fatura);
       const fim = dataISO.safeParse(fatura?.dueDate?.slice(0, 10)).data;
       const fecha = dataISO.safeParse(fatura?.billClosingDate?.slice(0, 10)).data;
-      if (!fim || !fecha || fecha > fim) return { criados: 0, motivo: "fatura_sem_datas_confirmadas" };
+      if (!fatura || !fim || !fecha || fecha > fim) return { criados: 0, motivo: "fatura_sem_datas_confirmadas" };
       competencia = mesDe(fim);
-      const pagamentos = fatura?.payments;
-      const paga = pagamentos?.some((pagamento) => pagamento.valueType === "FULL_PAYMENT" &&
-        pagamento.currencyCode === "BRL" && !!pagamento.paymentDate &&
-        pagamento.paymentDate.slice(0, 10) <= this.relogio.hoje()) ?? false;
-      if (!paga) return { criados: 0, motivo: "fatura_sem_quitacao_confirmada" };
+      const pago = valorPagoDaFatura(fatura, this.relogio.hoje(), pagamentosCompartilhados(faturasDoCartao));
+      if (fatura.totalAmountCurrencyCode !== "BRL" || fatura.totalAmount == null ||
+          situacaoPagamento(centavos(fatura.totalAmount), pago) !== "paga") {
+        return { criados: 0, motivo: "fatura_sem_quitacao_confirmada" };
+      }
       const invoice = await tx.invoice.upsert({
         where: { accountId_mesReferencia: { accountId, mesReferencia: competencia } }, update: {},
         create: { accountId, mesReferencia: competencia, dataFechamento: paraDate(fecha),

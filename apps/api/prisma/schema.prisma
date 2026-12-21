@@ -134,6 +134,7 @@ model PluggyBill {
   vencimento    DateTime  @db.Date
   fechamento    DateTime? @db.Date
   totalCentavos Int       @map("total_centavos")
+  pagoCentavos  Int?      @map("pago_centavos")
   cartao        CreditCard @relation(fields: [accountId], references: [accountId], onDelete: Restrict)
 
   @@id([accountId, pluggyId])

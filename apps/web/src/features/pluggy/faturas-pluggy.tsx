@@ -1,7 +1,6 @@
 "use client";
 
-import type { ConsultaFaturasPluggy, FaturasPluggy as DadosFaturas } from "@financeiro/shared";
-import { useQuery } from "@tanstack/react-query";
+import type { ConsultaFaturasPluggy } from "@financeiro/shared";
 import { ChevronDownIcon, RefreshCwIcon } from "lucide-react";
 import { Cabecalho } from "@/components/cabecalho";
 import { AlertaErro, Consulta, Vazio } from "@/components/estados";
@@ -10,15 +9,16 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dinheiro } from "@/components/valor";
 import { api } from "@/lib/api";
-import { useAcao } from "@/lib/consultas";
+import { useAcao, useFaturasPluggy } from "@/lib/consultas";
 import { formatarData } from "@/lib/formatos";
+import { SituacaoFaturaBanco } from "@/features/faturas/situacao-fatura-banco";
 
 const DATA_HORA = new Intl.DateTimeFormat("pt-BR", {
   dateStyle: "short", timeStyle: "short", timeZone: "America/Fortaleza",
 });
 
 export function FaturasPluggy() {
-  const consulta = useQuery({ queryKey: ["pluggy", "faturas"], queryFn: () => api.obter<DadosFaturas>("pluggy/faturas") });
+  const consulta = useFaturasPluggy();
   const atualizar = useAcao(() => api.criar<ConsultaFaturasPluggy>("pluggy/faturas/consultar"));
   return (
     <>
@@ -61,6 +61,7 @@ export function FaturasPluggy() {
                         <TableRow>
                           <TableHead>Vencimento</TableHead>
                           <TableHead>Fechamento</TableHead>
+                          <TableHead>Situação</TableHead>
                           <TableHead className="text-right">Total informado pelo banco</TableHead>
                         </TableRow>
                       </TableHeader>
@@ -69,6 +70,7 @@ export function FaturasPluggy() {
                           <TableRow key={fatura.id}>
                           <TableCell data-label="Vencimento">{formatarData(fatura.vencimento)}</TableCell>
                           <TableCell data-label="Fechamento">{fatura.fechamento ? formatarData(fatura.fechamento) : "—"}</TableCell>
+                          <TableCell data-label="Situação"><SituacaoFaturaBanco situacao={fatura.situacaoPagamento} /></TableCell>
                           <TableCell data-label="Total informado pelo banco" className="text-right"><Dinheiro centavos={fatura.totalCentavos} /></TableCell>
                           </TableRow>
                         ))}

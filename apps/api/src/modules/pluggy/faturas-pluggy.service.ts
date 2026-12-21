@@ -8,10 +8,11 @@ import { paraDataISO, paraDate } from "../transactions/datas";
 import { itensDesativados } from "./itens-configurados";
 import { PluggyClient, PluggyErro } from "./pluggy.client";
 import type { PluggyFatura } from "./pluggy.tipos";
+import { pagamentosCompartilhados, situacaoPagamento, valorPagoDaFatura } from "./pagamentos-fatura-pluggy";
 
 const dataISO = z.iso.date();
 
-function normalizarFatura(fatura: PluggyFatura, hoje: string) {
+function normalizarFatura(fatura: PluggyFatura, hoje: string, idsCompartilhados: ReadonlySet<string>) {
   const id = fatura.id;
   const vencimento = dataISO.safeParse(fatura.dueDate?.slice(0, 10)).data;
   const fechamento = dataISO.safeParse(fatura.billClosingDate?.slice(0, 10)).data;
@@ -21,7 +22,9 @@ function normalizarFatura(fatura: PluggyFatura, hoje: string) {
 
   const totalCentavos = Math.round(fatura.totalAmount * 100);
   if (totalCentavos < -2_147_483_648 || totalCentavos > 2_147_483_647) return null;
-  return { pluggyId: id, vencimento: paraDate(vencimento), fechamento: fechamento ? paraDate(fechamento) : null, totalCentavos };
+  const pagoCentavos = valorPagoDaFatura(fatura, hoje, idsCompartilhados);
+  return { pluggyId: id, vencimento: paraDate(vencimento), fechamento: fechamento ? paraDate(fechamento) : null, totalCentavos,
+    ...(pagoCentavos !== undefined && { pagoCentavos }) };
 }
 
 @Injectable()
@@ -52,6 +55,7 @@ export class FaturasPluggyService {
         id: fatura.pluggyId, vencimento: paraDataISO(fatura.vencimento),
         fechamento: fatura.fechamento ? paraDataISO(fatura.fechamento) : null,
         totalCentavos: fatura.totalCentavos,
+        situacaoPagamento: situacaoPagamento(fatura.totalCentavos, fatura.pagoCentavos),
       })),
     })) };
   }
@@ -80,9 +84,11 @@ export class FaturasPluggyService {
       if (!pluggyId) continue;
       try {
         if (desativados.size && desativados.has(await pluggy.itemDaConta(pluggyId))) continue;
+        const retornadas = await pluggy.faturas(pluggyId);
+        const compartilhados = pagamentosCompartilhados(retornadas);
         const faturas = new Map(
-          (await pluggy.faturas(pluggyId)).flatMap((fatura) => {
-            const dados = normalizarFatura(fatura, hoje);
+          retornadas.flatMap((fatura) => {
+            const dados = normalizarFatura(fatura, hoje, compartilhados);
             return dados ? [[dados.pluggyId, dados] as const] : [];
           }),
         );

@@ -200,6 +200,7 @@ test("(3) as falhas do job agendado são registradas com um resumo seguro, sem a
       await servico.agendar();
       expect(registrado(aviso)).toContain("TypeError");
       expect(registrado(erro)).toContain("HTTP 503");
+      expect(`${registrado(aviso)}${registrado(erro)}`).not.toContain("segredo-123");
 
       aviso.mockClear(); erro.mockClear();
       executarCredito.mockRejectedValue("texto solto segredo-123");

@@ -10,6 +10,7 @@ import { paraDate } from "../transactions/datas";
 import { SincronizacaoCreditoService } from "../loans/sincronizacao-credito.service";
 import { itensConfigurados } from "./itens-configurados";
 import { PreviaSincronizacaoService } from "./previa-sincronizacao.service";
+import { PluggyErro } from "./pluggy.client";
 import { guardarSaldos, saldoInformado } from "./saldos-pluggy.service";
 import type { MovimentoClassificado } from "./classificar-movimentos";
 import { MOTIVOS_RESOLVIDOS } from "./conciliacao-pluggy.service";
@@ -18,6 +19,12 @@ import { pagamentosCompartilhados, situacaoPagamento, valorPagoDaFatura } from "
 const dataISO = z.iso.date();
 const centavos = (valor: number) => Math.round(valor * 100);
 const cabeNoBanco = (valor: number) => Number.isInteger(valor) && valor >= -2_147_483_648 && valor <= 2_147_483_647;
+/** Resumo seguro de uma falha para o log: nunca a mensagem original, que pode carregar dados ou segredos. */
+function resumoDoErro(erro: unknown): string {
+  if (erro instanceof PluggyErro && erro.status) return `HTTP ${erro.status}`;
+  return erro instanceof Error ? erro.name : "desconhecido";
+}
+
 type Coleta = Awaited<ReturnType<PreviaSincronizacaoService["coletar"]>>;
 type Registro = Omit<Prisma.PluggyMovimentoCreateManyInput, "motivo">;
 type IntegracaoInicial = {
@@ -41,14 +48,14 @@ export class SincronizacaoMovimentosService {
     if (!dataISO.safeParse(process.env.PLUGGY_MOVIMENTOS_DESDE).success) return;
     try {
       await this.credito.executar();
-    } catch {
-      this.logger.warn("A sincronização agendada de cartões e contratos da Pluggy falhou.");
+    } catch (erro) {
+      this.logger.warn(`A sincronização agendada de cartões e contratos da Pluggy falhou (${resumoDoErro(erro)}).`);
     }
     try {
       const resultado = await this.executar();
       this.logger.log(`Movimentos Pluggy: ${resultado.lancados} lançados, ${resultado.pendentes} pendentes, ${resultado.falhas} falhas de coleta.`);
-    } catch {
-      this.logger.error("A sincronização de movimentos Pluggy falhou.");
+    } catch (erro) {
+      this.logger.error(`A sincronização de movimentos Pluggy falhou (${resumoDoErro(erro)}).`);
     }
   }
 
@@ -107,6 +114,16 @@ export class SincronizacaoMovimentosService {
         estagios.set(registro.id, registrado.motivo);
         lancados += registrado.criados;
         if (registro.tipo === "transferencia") estagios.set(registro.idDestino, registrado.motivo);
+      }
+
+      // Movimento que já tem lançamento local de origem Pluggy não pode ficar pendente: a conciliação manual o recusaria.
+      const locais = await tx.transaction.findMany({
+        where: { userId, origem: "pluggy", externalId: { in: [...estagios.keys()] } }, select: { externalId: true, tipo: true },
+      });
+      for (const { externalId, tipo } of locais) {
+        if (externalId && !MOTIVOS_RESOLVIDOS.includes(estagios.get(externalId) ?? "")) {
+          estagios.set(externalId, tipo === "transferencia" ? "transferencia_vinculada" : "lancado");
+        }
       }
 
       let pendentes = 0;

@@ -17,14 +17,14 @@ const pan: FaturasPluggy["cartoes"][number] = {
 };
 
 test("mostra faturas vindas só do banco e associa um ciclo local equivalente sem duplicá-lo", () => {
-  const conceicao = { ...interna, id: "conceicao", accountId: "conceicao" };
-  const linhas = faturasDaLista([conceicao, interna], [bradesco, pan]);
+  const manual = { ...interna, id: "manual", accountId: "manual" };
+  const linhas = faturasDaLista([manual, interna], [bradesco, pan]);
   expect(linhas).toHaveLength(3);
   expect(linhas.find(({ contaId }) => contaId === "bradesco")).toMatchObject({
     interna: { id: "local", totalCentavos: 10000 }, banco: { id: "banco" }, totalCentavos: 12000,
   });
   expect(linhas.find(({ contaId }) => contaId === "pan")).toMatchObject({ fechamento: null, totalCentavos: 20000, banco: { id: "pan-banco" } });
-  expect(linhas.find(({ contaId }) => contaId === "conceicao")).toMatchObject({ interna: { id: "conceicao" }, totalCentavos: 10000 });
+  expect(linhas.find(({ contaId }) => contaId === "manual")).toMatchObject({ interna: { id: "manual" }, totalCentavos: 10000 });
 });
 
 test("mantém datas divergentes e ciclos ambíguos identificáveis por origem", () => {

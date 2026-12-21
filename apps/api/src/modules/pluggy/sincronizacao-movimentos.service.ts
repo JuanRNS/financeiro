@@ -10,6 +10,7 @@ import { paraDate } from "../transactions/datas";
 import { SincronizacaoCreditoService } from "../loans/sincronizacao-credito.service";
 import { itensConfigurados } from "./itens-configurados";
 import { PreviaSincronizacaoService } from "./previa-sincronizacao.service";
+import { PluggyErro } from "./pluggy.client";
 import { guardarSaldos, saldoInformado } from "./saldos-pluggy.service";
 import type { MovimentoClassificado } from "./classificar-movimentos";
 import { MOTIVOS_RESOLVIDOS } from "./conciliacao-pluggy.service";
@@ -19,6 +20,12 @@ import { pagamentosCompartilhados, situacaoPagamento, valorPagoDaFatura } from "
 const dataISO = z.iso.date();
 const centavos = (valor: number) => Math.round(valor * 100);
 const cabeNoBanco = (valor: number) => Number.isInteger(valor) && valor >= -2_147_483_648 && valor <= 2_147_483_647;
+/** Resumo seguro de uma falha para o log: nunca a mensagem original, que pode carregar dados ou segredos. */
+function resumoDoErro(erro: unknown): string {
+  if (erro instanceof PluggyErro && erro.status) return `HTTP ${erro.status}`;
+  return erro instanceof Error ? erro.name : "desconhecido";
+}
+
 type Coleta = Awaited<ReturnType<PreviaSincronizacaoService["coletar"]>>;
 type Registro = Omit<Prisma.PluggyMovimentoCreateManyInput, "motivo">;
 type IntegracaoInicial = {
@@ -42,14 +49,14 @@ export class SincronizacaoMovimentosService {
     if (!dataISO.safeParse(process.env.PLUGGY_MOVIMENTOS_DESDE).success) return;
     try {
       await this.credito.executar();
-    } catch {
-      this.logger.warn("A sincronização agendada de cartões e contratos da Pluggy falhou.");
+    } catch (erro) {
+      this.logger.warn(`A sincronização agendada de cartões e contratos da Pluggy falhou (${resumoDoErro(erro)}).`);
     }
     try {
       const resultado = await this.executar();
       this.logger.log(`Movimentos Pluggy: ${resultado.lancados} lançados, ${resultado.pendentes} pendentes, ${resultado.falhas} falhas de coleta.`);
-    } catch {
-      this.logger.error("A sincronização de movimentos Pluggy falhou.");
+    } catch (erro) {
+      this.logger.error(`A sincronização de movimentos Pluggy falhou (${resumoDoErro(erro)}).`);
     }
   }
 
@@ -108,6 +115,18 @@ export class SincronizacaoMovimentosService {
         estagios.set(registro.id, registrado.motivo);
         lancados += registrado.criados;
         if (registro.tipo === "transferencia") estagios.set(registro.idDestino, registrado.motivo);
+      }
+
+      await this.atualizarInvoices(tx, contas, coleta);
+
+      // Movimento que já tem lançamento local de origem Pluggy não pode ficar pendente: a conciliação manual o recusaria.
+      const locais = await tx.transaction.findMany({
+        where: { userId, origem: "pluggy", externalId: { in: [...estagios.keys()] } }, select: { externalId: true, tipo: true },
+      });
+      for (const { externalId, tipo } of locais) {
+        if (externalId && !MOTIVOS_RESOLVIDOS.includes(estagios.get(externalId) ?? "")) {
+          estagios.set(externalId, tipo === "transferencia" ? "transferencia_vinculada" : "lancado");
+        }
       }
 
       let pendentes = 0;
@@ -226,6 +245,25 @@ export class SincronizacaoMovimentosService {
     return { criados: count, motivo: registro.tipo === "transferencia" ? "transferencia_vinculada" : "lancado" };
   }
 
+  /**
+   * Compras já resolvidas não são reprocessadas, então uma invoice criada antes da quitação ficaria presa:
+   * a cada sync reaplica a regra de invoiceDaFatura às faturas cujas invoices locais já têm compras da Pluggy.
+   * O resultado é ignorado de propósito: não há movimento a enviar para revisão, e uma invoice divergente fica como está.
+   */
+  private async atualizarInvoices(tx: Prisma.TransactionClient, contas: ReadonlyMap<string, string>, coleta: Coleta) {
+    for (const [cartaoPluggyId, { conta, faturas }] of coleta.origemPorConta) {
+      const accountId = contas.get(cartaoPluggyId);
+      if (conta.type !== "CREDIT" || !accountId) continue;
+      for (const { id, dueDate } of faturas) {
+        const fim = dataISO.safeParse(dueDate?.slice(0, 10)).data;
+        if (!id || !fim) continue;
+        const invoice = await tx.invoice.findUnique({ where: { accountId_mesReferencia: { accountId, mesReferencia: mesDe(fim) } }, select: { id: true } });
+        if (!invoice || !(await tx.transaction.count({ where: { invoiceId: invoice.id, origem: "pluggy" } }))) continue;
+        await this.invoiceDaFatura(tx, accountId, cartaoPluggyId, id, coleta);
+      }
+    }
+  }
+
   /** Cria ou atualiza a invoice local da fatura da Pluggy: paga (payments[] ou conciliação), fechada ou aberta. */
   private async invoiceDaFatura(
     tx: Prisma.TransactionClient, accountId: string, cartaoPluggyId: string, faturaId: string, coleta: Coleta,
@@ -253,6 +291,9 @@ export class SincronizacaoMovimentosService {
       // Só promove a invoice se tudo nela veio da Pluggy; lançamentos manuais exigem decisão humana.
       if (await tx.transaction.count({ where: { invoiceId: invoice.id, origem: { not: "pluggy" } } })) return { motivo: "fatura_local_divergente" };
       invoice = await tx.invoice.update({ where: { id: invoice.id }, data: { status: "paga", ...trilha } });
+    } else if (!quitada && invoice.status === "aberta" && fecha <= hoje &&
+        !(await tx.transaction.count({ where: { invoiceId: invoice.id, origem: { not: "pluggy" } } }))) {
+      invoice = await tx.invoice.update({ where: { id: invoice.id }, data: { status: "fechada" } }); // o fechamento passou
     }
     return { invoiceId: invoice.id, competencia };
   }

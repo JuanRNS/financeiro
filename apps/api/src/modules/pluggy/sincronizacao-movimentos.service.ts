@@ -248,9 +248,11 @@ export class SincronizacaoMovimentosService {
   /**
    * Compras já resolvidas não são reprocessadas, então uma invoice criada antes da quitação ficaria presa:
    * a cada sync reaplica a regra de invoiceDaFatura às faturas cujas invoices locais já têm compras da Pluggy.
-   * O resultado é ignorado de propósito: não há movimento a enviar para revisão, e uma invoice divergente fica como está.
+   * Uma invoice divergente fica como está e só é contada no log: não há movimento a enviar para revisão.
+   * Aberta -> fechada fica com o job diário (daily-job.ts), para haver uma só regra de fechamento.
    */
   private async atualizarInvoices(tx: Prisma.TransactionClient, contas: ReadonlyMap<string, string>, coleta: Coleta) {
+    let divergentes = 0;
     for (const [cartaoPluggyId, { conta, faturas }] of coleta.origemPorConta) {
       const accountId = contas.get(cartaoPluggyId);
       if (conta.type !== "CREDIT" || !accountId) continue;
@@ -259,9 +261,10 @@ export class SincronizacaoMovimentosService {
         if (!id || !fim) continue;
         const invoice = await tx.invoice.findUnique({ where: { accountId_mesReferencia: { accountId, mesReferencia: mesDe(fim) } }, select: { id: true } });
         if (!invoice || !(await tx.transaction.count({ where: { invoiceId: invoice.id, origem: "pluggy" } }))) continue;
-        await this.invoiceDaFatura(tx, accountId, cartaoPluggyId, id, coleta);
+        if ("motivo" in (await this.invoiceDaFatura(tx, accountId, cartaoPluggyId, id, coleta))) divergentes++;
       }
     }
+    if (divergentes) this.logger.warn(`${divergentes} fatura(s) da Pluggy não atualizada(s): datas divergentes ou lançamentos manuais.`);
   }
 
   /** Cria ou atualiza a invoice local da fatura da Pluggy: paga (payments[] ou conciliação), fechada ou aberta. */
@@ -291,9 +294,6 @@ export class SincronizacaoMovimentosService {
       // Só promove a invoice se tudo nela veio da Pluggy; lançamentos manuais exigem decisão humana.
       if (await tx.transaction.count({ where: { invoiceId: invoice.id, origem: { not: "pluggy" } } })) return { motivo: "fatura_local_divergente" };
       invoice = await tx.invoice.update({ where: { id: invoice.id }, data: { status: "paga", ...trilha } });
-    } else if (!quitada && invoice.status === "aberta" && fecha <= hoje &&
-        !(await tx.transaction.count({ where: { invoiceId: invoice.id, origem: { not: "pluggy" } } }))) {
-      invoice = await tx.invoice.update({ where: { id: invoice.id }, data: { status: "fechada" } }); // o fechamento passou
     }
     return { invoiceId: invoice.id, competencia };
   }

@@ -1,5 +1,6 @@
 "use client";
 
+import type { PendenciaPluggy } from "@financeiro/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Consulta, Vazio } from "@/components/estados";
@@ -8,11 +9,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dinheiro } from "@/components/valor";
 import { api } from "@/lib/api";
 import { formatarData } from "@/lib/formatos";
+import { ConciliarMovimento } from "./conciliar-movimento";
 
 interface Pendencias {
   inicio: string | null;
   temProxima: boolean;
-  itens: { externalId: string; contaNome: string; data: string | null; centavos: number | null; descricao: string; motivo: string }[];
+  itens: PendenciaPluggy[];
 }
 
 const MOTIVOS: Record<string, string> = {
@@ -34,6 +36,8 @@ const MOTIVOS: Record<string, string> = {
 export function PendenciasSincronizacao() {
   const [aberto, setAberto] = useState(false);
   const [pagina, setPagina] = useState(1);
+  const [selecionada, setSelecionada] = useState<PendenciaPluggy | null>(null);
+  const [mensagem, setMensagem] = useState<string>();
   const consulta = useQuery({
     queryKey: ["pluggy", "pendencias", pagina],
     queryFn: () => api.obter<Pendencias>(`pluggy/sincronizacao/pendencias?pagina=${pagina}`),
@@ -51,6 +55,7 @@ export function PendenciasSincronizacao() {
             {aberto ? "Fechar pendências" : "Ver pendências"}
           </Button>
         </div>
+        {mensagem && <p role="status" className="text-sm">{mensagem}</p>}
         {aberto && (
           <Consulta consulta={consulta}>
             {({ inicio, itens, temProxima }) => (
@@ -61,13 +66,17 @@ export function PendenciasSincronizacao() {
                 {itens.length ? (
                   <ul className="divide-y rounded-xl border">
                     {itens.map((item) => (
-                      <li key={item.externalId} className="flex items-start justify-between gap-4 p-3">
+                      <li key={item.externalId} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
                         <div className="min-w-0 wrap-anywhere text-sm">
                           <p className="font-medium">{item.descricao}</p>
                           <p className="text-muted-foreground">{item.contaNome} · {item.data ? formatarData(item.data.slice(0, 10)) : "Data indisponível"}</p>
                           <p className="text-[var(--warning)]">{MOTIVOS[item.motivo] ?? "Movimento em revisão"}</p>
                         </div>
-                        {item.centavos !== null && <Dinheiro centavos={item.centavos} className="shrink-0 max-w-[45%] text-right text-sm" />}
+                        <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
+                          {item.centavos !== null && <Dinheiro centavos={item.centavos} className="text-right text-sm" />}
+                          <Button variant="outline" size="sm" onClick={() => { setMensagem(undefined); setSelecionada(item); }}
+                            aria-label={`Conciliar ${item.descricao}`}>Conciliar</Button>
+                        </div>
                       </li>
                     ))}
                   </ul>
@@ -80,6 +89,9 @@ export function PendenciasSincronizacao() {
             )}
           </Consulta>
         )}
+        {selecionada && <ConciliarMovimento key={selecionada.externalId} item={selecionada}
+          aoFechar={() => setSelecionada(null)}
+          aoConfirmar={() => { setSelecionada(null); setMensagem("Movimento conciliado."); }} />}
       </CardContent>
     </Card>
   );

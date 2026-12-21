@@ -8,11 +8,12 @@ import { PluggyController } from "./pluggy.controller";
 import { PreviaSincronizacaoService } from "./previa-sincronizacao.service";
 import { SincronizacaoMovimentosService } from "./sincronizacao-movimentos.service";
 import { SaldosPluggyService } from "./saldos-pluggy.service";
+import { ConciliacaoPluggyService } from "./conciliacao-pluggy.service";
 
 @Module({
   imports: [LoansModule],
   controllers: [PluggyController],
-  providers: [SaldosPluggyService, ConexoesService, EntradasPluggyService, PreviaSincronizacaoService, SincronizacaoMovimentosService, FaturasPluggyService, AgendaFaturasPluggy],
+  providers: [ConciliacaoPluggyService, SaldosPluggyService, ConexoesService, EntradasPluggyService, PreviaSincronizacaoService, SincronizacaoMovimentosService, FaturasPluggyService, AgendaFaturasPluggy],
   exports: [FaturasPluggyService],
 })
 export class PluggyModule {}

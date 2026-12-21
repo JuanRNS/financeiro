@@ -12,6 +12,7 @@ import { itensConfigurados } from "./itens-configurados";
 import { PreviaSincronizacaoService } from "./previa-sincronizacao.service";
 import { guardarSaldos, saldoInformado } from "./saldos-pluggy.service";
 import type { MovimentoClassificado } from "./classificar-movimentos";
+import { MOTIVOS_RESOLVIDOS } from "./conciliacao-pluggy.service";
 
 const dataISO = z.iso.date();
 const centavos = (valor: number) => Math.round(valor * 100);
@@ -78,13 +79,20 @@ export class SincronizacaoMovimentosService {
         });
         return [tipo, categoria.id] as const;
       })));
+      const resolvidos = new Set((await tx.pluggyMovimento.findMany({
+        where: { userId, motivo: { in: MOTIVOS_RESOLVIDOS } }, select: { externalId: true },
+      })).map(({ externalId }) => externalId));
       const estagios = new Map<string, string>();
       let lancados = 0;
 
       for (const registro of coleta.classificados) {
         const movimento = raw.get(registro.id);
-        if (!movimento) continue;
+        if (!movimento || resolvidos.has(registro.id)) continue;
         if (registro.tipo === "transferencia") {
+          if (resolvidos.has(registro.idDestino)) {
+            estagios.set(registro.id, "lancamento_preexistente");
+            continue;
+          }
           const ids = [registro.id, registro.idDestino];
           const jaLancado = await tx.transaction.count({ where: { userId, origem: "pluggy", externalId: { in: ids } } });
           if (jaLancado) {
@@ -120,10 +128,10 @@ export class SincronizacaoMovimentosService {
           update: {},
           select: { motivo: true },
         });
-        if (atual.motivo !== motivo && !["lancado", "transferencia_vinculada"].includes(atual.motivo)) {
+        if (atual.motivo !== motivo && !MOTIVOS_RESOLVIDOS.includes(atual.motivo)) {
           await tx.pluggyMovimento.update({ where: { userId_externalId: { userId, externalId: id } }, data: { motivo } });
         }
-        if (!["lancado", "transferencia_vinculada"].includes(motivo)) pendentes++;
+        if (!MOTIVOS_RESOLVIDOS.includes(motivo)) pendentes++;
       }
       if (virada) {
         if (!lancados || !pendentes) throw new Error("a primeira importação não atingiu os critérios da virada");
@@ -136,7 +144,7 @@ export class SincronizacaoMovimentosService {
   async pendentes(pagina: number) {
     const userId = await usuarioAtualId(this.prisma);
     const itens = await this.prisma.pluggyMovimento.findMany({
-      where: { userId, motivo: { notIn: ["lancado", "transferencia_vinculada"] } },
+      where: { userId, motivo: { notIn: MOTIVOS_RESOLVIDOS } },
       select: { externalId: true, contaNome: true, data: true, centavos: true, descricao: true, motivo: true },
       orderBy: [{ data: { sort: "desc", nulls: "last" } }, { externalId: "asc" }],
       skip: (pagina - 1) * 30, take: 31,

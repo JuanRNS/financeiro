@@ -26,6 +26,7 @@ test("reconstitui movimentos confirmados sem repetir transferências e preserva 
 
   const fetchReal = globalThis.fetch;
   const titular = { documentNumber: { value: "11122233344" } };
+  let entradaClassificada = false;
   const credito = { status: "POSTED", type: "CREDIT", currencyCode: "BRL", date: "2026-10-15", amount: 11.57 };
   globalThis.fetch = (async (entrada: string) => {
     const url = new URL(entrada);
@@ -39,7 +40,7 @@ test("reconstitui movimentos confirmados sem repetir transferências e preserva 
       const results = url.searchParams.get("accountId") === "conta-1" ? [
         { ...credito, id: "salario", operationType: "FOLHA_PAGAMENTO" },
         { ...credito, id: "pix-debito", ...propria, type: "DEBIT", amount: -11.57 },
-        { ...credito, id: "pix-ambiguo", operationType: "PIX" },
+        { ...credito, id: "pix-ambiguo", operationType: entradaClassificada ? "FOLHA_PAGAMENTO" : "PIX" },
         { ...credito, id: "nao-confirmado", status: "PENDING" },
       ] : [{ ...credito, id: "pix-credito", ...propria }];
       return Response.json({ results, next: null });
@@ -59,6 +60,15 @@ test("reconstitui movimentos confirmados sem repetir transferências e preserva 
     ]);
     expect(await banco.pluggyMovimento.count()).toBe(4);
     expect((await servico.pendentes(1)).itens).toMatchObject([{ externalId: "pix-ambiguo", motivo: "natureza_nao_confirmada" }]);
+
+    // Uma contraparte já conciliada continua fechada mesmo se a próxima coleta a classificar isoladamente.
+    await banco.pluggyMovimento.update({
+      where: { userId_externalId: { userId, externalId: "pix-ambiguo" } },
+      data: { motivo: "transferencia_vinculada" },
+    });
+    entradaClassificada = true;
+    expect(await servico.executar()).toEqual({ lancados: 0, pendentes: 0, falhas: 0, coletaIncompleta: false });
+    expect(await banco.transaction.count()).toBe(2);
   } finally {
     globalThis.fetch = fetchReal;
     for (const [chave, valor] of anterior) {

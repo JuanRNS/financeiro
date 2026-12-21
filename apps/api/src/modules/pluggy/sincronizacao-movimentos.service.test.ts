@@ -144,7 +144,7 @@ test("(1) movimento que já tem lançamento local de origem Pluggy sai do stagin
   expect(await banco.transaction.count()).toBe(2);
 });
 
-test("(2) compras de cartão: fatura paga entra na invoice pelo mês do vencimento, estorno vira gasto negativo e fatura não paga espera a quitação [cobertura do comportamento atual]", async () => {
+test("(2) compras de cartão: fatura paga entra na invoice pelo mês do vencimento, estorno vira gasto negativo e compra de fatura não paga entra na fatura fechada até a quitação", async () => {
   const relogio = { hoje: () => "2026-12-20" };
   const { userId, servico } = await iniciar(relogio);
   await banco.account.create({ data: { userId, nome: "Cartão 1", tipo: "cartao",
@@ -165,23 +165,23 @@ test("(2) compras de cartão: fatura paga entra na invoice pelo mês do vencimen
   };
   await comPluggy(roteiro, "2026-10-01", async () => {
     await servico.executar();
-    const [invoiceNov, ...outras] = await banco.invoice.findMany();
-    expect(outras).toEqual([]);
-    expect(invoiceNov).toMatchObject({ mesReferencia: "2026-11", status: "paga" });
+    const fatura = (mesReferencia: string) => banco.invoice.findFirstOrThrow({ where: { mesReferencia } });
+    const invoiceNov = await fatura("2026-11");
+    expect(invoiceNov.status).toBe("paga");
+    // Lote A: compra de fatura ainda não quitada entra como gasto na fatura fechada (nunca fica retida).
+    const invoiceDez = await fatura("2026-12");
+    expect(invoiceDez.status).toBe("fechada");
     const lancamentos = await banco.transaction.findMany({ orderBy: { externalId: "asc" } });
     expect(lancamentos).toMatchObject([
-      { externalId: "compra-nov", tipo: "gasto", valorCentavos: 10000, mesCompetencia: "2026-11", invoiceId: invoiceNov?.id },
-      { externalId: "estorno-nov", tipo: "gasto", valorCentavos: -3000, mesCompetencia: "2026-11", invoiceId: invoiceNov?.id },
+      { externalId: "compra-dez", tipo: "gasto", valorCentavos: 5000, mesCompetencia: "2026-12", invoiceId: invoiceDez.id },
+      { externalId: "compra-nov", tipo: "gasto", valorCentavos: 10000, mesCompetencia: "2026-11", invoiceId: invoiceNov.id },
+      { externalId: "estorno-nov", tipo: "gasto", valorCentavos: -3000, mesCompetencia: "2026-11", invoiceId: invoiceNov.id },
     ]);
-    expect((await banco.pluggyMovimento.findUniqueOrThrow({ where: { userId_externalId: { userId, externalId: "compra-dez" } } })).motivo)
-      .toBe("fatura_sem_quitacao_confirmada");
 
     dezembro.payments = [pagamento("p2", 50, "2026-12-15")];
-    expect(await servico.executar()).toMatchObject({ lancados: 1, pendentes: 0 });
-    const invoiceDez = await banco.invoice.findUniqueOrThrow({ where: { accountId_mesReferencia: { accountId: invoiceNov!.accountId, mesReferencia: "2026-12" } } });
-    expect(invoiceDez.status).toBe("paga");
-    expect(await banco.transaction.findFirstOrThrow({ where: { externalId: "compra-dez" } }))
-      .toMatchObject({ tipo: "gasto", valorCentavos: 5000, mesCompetencia: "2026-12", invoiceId: invoiceDez.id });
+    expect(await servico.executar()).toMatchObject({ lancados: 0, pendentes: 0 });
+    expect((await fatura("2026-12")).status).toBe("paga");
+    expect(await banco.transaction.count({ where: { externalId: "compra-dez" } })).toBe(1);
   });
 });
 

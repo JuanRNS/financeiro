@@ -666,7 +666,7 @@ describe("(L) Lote C", () => {
   });
 });
 
-// ---- Bloco M (aguardando aprovação): terceiro conhecido também na MESMA instituição, se o emissor está no mapa ----
+// ---- Bloco M: terceiro conhecido também na MESMA instituição, se o emissor está no mapa ----
 describe("(M) PIX para terceiro conhecido na mesma instituição", () => {
   test("M1: conta Bradesco, PIX de R$ 3.100 para um terceiro identificado (CPF) + crédito igual no cartão Bradesco: gasto lançado, não transferência", async () => {
     const servico = await preparar(cenarioBradesco([pixPara("pix-loja", "2026-12-15", 3100, "Pix enviado LOJA ALFA", "22233344455")], [ANTECIPADO]), ["cartao-br"]);
@@ -688,7 +688,7 @@ describe("(M) PIX para terceiro conhecido na mesma instituição", () => {
   });
 });
 
-// ---- Lote D (aguardando aprovação): desempate por evidência de vínculo ---------------------------------
+// ---- Lote D: desempate por evidência de vínculo ---------------------------------
 // Só vale quando valor, data (±5 dias) e cartão já batem; o horário vem do campo date do movimento.
 const MARCADOR = "PIX QR CODE DINAMICO - DES  RECEBTO PAGTO ANTEC G";
 const pixLivre = (id: string, date: string, valor: number, descricao: string) =>
@@ -772,7 +772,7 @@ describe("(N) Lote D: desempate por marcador de pagamento antecipado e por horá
     });
 });
 
-// ---- Lote E (aguardando aprovação): PIX entre contas do próprio usuário não disputam crédito de cartão ----
+// ---- Lote E: PIX entre contas do próprio usuário não disputam crédito de cartão ----
 // Contrapartida de conta: crédito em OUTRA conta BANK, mesmo valor, ±5 dias, e (proposta) horário real a até 60 s do
 // débito, par único dos dois lados. Os documentos e o referenceNumber não existem nesses PIX, então a regra atual de
 // transferência (referenceNumber ou documentos do titular) não os pareia hoje.
@@ -851,6 +851,81 @@ describe("(O) Lote E: transferência entre contas próprias x pagamento de cart�
     ["O2 (só contas)", () => cenarioE([pixProprio("own-1", "2026-12-15T23:23:44.000Z", 500)], [pixRecebido("mp-own-1", "2026-12-15T23:23:44.900Z", 500)], []), 1],
     ["O3 (contas + QR de cartão)", () => cenarioE([...debitosProprios(), QR_ANTEC], creditosMpProprios(), [CREDITO_CARTAO_E]), 4],
   ])("O4: %s é idempotente: a segunda execução não cria nem altera nada", async (_nome, cenarioDe, esperadas) => {
+    const servico = await preparar(cenarioDe(), ["cartao-br"]);
+    await servico.executar();
+    const primeiro = await estado();
+    expect(transferencias(primeiro)).toHaveLength(esperadas); // estável e correto
+    expect(await servico.executar()).toMatchObject({ lancados: 0 });
+    expect(await estado()).toEqual(primeiro);
+  });
+});
+
+// ---- Lote F: dados reais do Mercado Pago, crédito COM pagador igual ao do débito ----
+// Débito Bradesco: payer = CPF do titular, receiver vazio. Crédito Mercado Pago: payer = mesmo CPF, receiver = titular.
+const debitoReal = (id: string, hora: string) => ({
+  ...base, id, date: hora, description: "PIX ENVIADO - DES  Juan Ramalho Nascim", amount: -500, type: "DEBIT", operationType: "PIX",
+  paymentData: { payer: titular },
+});
+const creditoMpReal = (id: string, hora: string, pagador: typeof titular = titular) => ({
+  ...base, id, date: hora, description: "Pix recebido JUAN RAMALHO NASCIMENTO E SILVA", amount: 500, type: "CREDIT", operationType: "PIX",
+  paymentData: { payer: pagador, receiver: titular },
+});
+const volnaMp = (id: string, hora: string) => ({
+  ...base, id, date: hora, description: "Pagamento com Pix VOLNA PAGAMENTOS DIG", amount: -500, type: "DEBIT", operationType: "PIX",
+  paymentData: { payer: titular, receiver: { documentNumber: { value: CNPJ_GATEWAY } } },
+});
+const PAR_A = ["own-a", "2026-11-15T16:29:59.000Z", "2026-11-15T16:30:00.000Z"] as const; // 1 s
+const PAR_B = ["own-b", "2026-11-15T15:58:00.000Z", "2026-11-15T15:58:00.000Z"] as const; // 0 s
+const PAR_C = ["own-c", "2026-11-14T20:13:25.000Z", "2026-11-14T20:13:25.000Z"] as const; // 0 s
+const reais = (pares: (readonly [string, string, string])[]) => ({
+  debitos: pares.map(([id, hora]) => debitoReal(id, hora)),
+  creditosMp: pares.map(([id, , hora]) => creditoMpReal(`mp-${id}`, hora)),
+});
+function cenarioP(pares: (readonly [string, string, string])[], creditosCartao: unknown[], extrasMp: unknown[] = []) {
+  const { debitos, creditosMp } = reais(pares);
+  return cenarioE(debitos, [...creditosMp, ...extrasMp], creditosCartao);
+}
+const CARTAO_15 = creditoCartao("cred-15", "2026-11-15T18:00:00.000Z", 500);
+const CARTAO_14 = creditoCartao("cred-14", "2026-11-14T22:00:00.000Z", 500);
+const cenarioP1 = () => cenarioP([PAR_A, PAR_B], [CARTAO_15], [volnaMp("volna", "2026-11-15T16:30:30.000Z")]);
+const cenarioP2 = () => cenarioP([PAR_C, PAR_B, PAR_A], [CARTAO_14, CARTAO_15], [volnaMp("volna", "2026-11-15T16:30:30.000Z")]);
+
+describe("(P) Lote F: contrapartida com crédito COM pagador igual ao do débito (dados reais do Mercado Pago)", () => {
+  test("P1: dois PIX próprios do dia 15/11 (16:29:59->16:30:00 e 15:58:00->15:58:00), VOLNA 30 s depois e 1 crédito de cartão: viram transferência entre contas; VOLNA segue gasto; o cartão fica sem par", async () => {
+    const servico = await preparar(cenarioP1(), ["cartao-br"]);
+    await servico.executar();
+    const e = await estado();
+    const mp = await contaMp();
+    expect(transferencias(e).map(({ externalId, contaDestinoId }) => `${externalId}>${contaDestinoId}`).sort()).toEqual([`own-a>${mp.id}`, `own-b>${mp.id}`]);
+    expect(motivo(e, "volna")).toBe("lancado");
+    expect(virouGasto(e, "volna")).toBe(true);
+    expect(motivo(e, "cred-15")).not.toBe("transferencia_vinculada");
+    expect(e.movimentos.filter(({ motivo: m }) => m === "pagamento_cartao_ambiguo")).toEqual([]);
+  });
+
+  test("P2: três PIX próprios (14/11 e 15/11 x2) com dois créditos de cartão de R$ 500: três transferências entre contas, nenhum ambíguo", async () => {
+    const servico = await preparar(cenarioP2(), ["cartao-br"]);
+    await servico.executar();
+    const e = await estado();
+    const mp = await contaMp();
+    expect(idsTransferidos(e)).toEqual(["own-a", "own-b", "own-c"]);
+    expect(transferencias(e).every(({ contaDestinoId }) => contaDestinoId === mp.id)).toBe(true);
+    expect(e.movimentos.filter(({ motivo: m }) => m === "pagamento_cartao_ambiguo")).toEqual([]);
+    expect(virouGasto(e, "volna")).toBe(true);
+  });
+
+  test("P3: crédito de um pagador DIFERENTE (terceiro) a 1 s não é contrapartida: o débito segue a regra anterior (pareia com o cartão) [já passa hoje: guarda]", async () => {
+    const terceiroPagador = { documentNumber: { value: "22233344455" } };
+    const { debitos } = reais([PAR_A]);
+    const servico = await preparar(cenarioE(debitos, [creditoMpReal("mp-own-a", PAR_A[2], terceiroPagador)], [CARTAO_15]), ["cartao-br"]);
+    await servico.executar();
+    const e = await estado();
+    const cartaoConta = await banco.account.findFirstOrThrow({ where: { tipo: "cartao" } });
+    expect(transferencias(e)).toMatchObject([{ externalId: "own-a", contaDestinoId: cartaoConta.id }]);
+    expect(motivo(e, "mp-own-a")).toBe("lancado"); // entrada de terceiro: receita
+  });
+
+  test.each([["P1", cenarioP1, 2], ["P2", cenarioP2, 3]])("P4: %s é idempotente: a segunda execução não cria nem altera nada", async (_nome, cenarioDe, esperadas) => {
     const servico = await preparar(cenarioDe(), ["cartao-br"]);
     await servico.executar();
     const primeiro = await estado();

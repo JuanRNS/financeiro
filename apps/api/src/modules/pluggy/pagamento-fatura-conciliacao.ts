@@ -2,6 +2,7 @@ import type { DataISO } from "@financeiro/shared";
 import type { Lancamento, MovimentoClassificado } from "./classificar-movimentos";
 import type { PluggyConta, PluggyFatura } from "./pluggy.tipos";
 
+const MARCADOR_ANTECIPADO = /PAGTO\s+ANTEC/i;
 const JANELA_MS = 5 * 86_400_000;
 // Emissor do cartão (nome da instituição) -> CNPJ que identifica o favorecido de um pagamento antecipado por PIX.
 const CNPJ_DO_EMISSOR: Readonly<Record<string, string>> = { Bradesco: "60746948000112", "Mercado Pago": "10573521000191" };
@@ -10,8 +11,8 @@ export const MOTIVO_CONCILIACAO_TRIPLA = "debito_bancario_credito_cartao_valor_f
 
 export type FaturaConciliada = { debitoId: string; creditoId: string };
 type Origem = { conta: PluggyConta; itemId: string; instituicao: string; faturas: PluggyFatura[] };
-type Debito = Lancamento & { tipo: "gasto"; favorecido?: string };
-type Credito = Pick<Lancamento, "id" | "contaId" | "data" | "centavos">;
+type Debito = Lancamento & { tipo: "gasto"; favorecido?: string; naoConfirmado?: true };
+type Credito = Pick<Lancamento, "id" | "contaId" | "data" | "centavos" | "instante" | "temHorario">;
 
 /** A soma das compras só é confiável quando o ciclo inteiro (fechamento - 31 dias, erra só para o lado seguro) está dentro da janela lida. */
 function cicloDentroDaJanela({ billClosingDate }: PluggyFatura, inicio: DataISO): boolean {
@@ -25,12 +26,16 @@ const revisao = (id: string, motivo: string): MovimentoClassificado => ({ id, ti
 
 /**
  * Pareia o débito bancário de pagamento de fatura com o crédito no cartão (PENDING ou POSTED), ±5 dias.
- * Mesma instituição: exige candidato único dos dois lados e valor igual ao total da fatura ou à soma das
- * compras (esta só com o ciclo dentro da janela lida); sem fatura que bata vai para revisão.
- * Entre instituições (pagamento antecipado): só débitos cujo favorecido é o CNPJ do emissor disputam os
- * créditos; os demais vão para revisão sem competir. Por cartão e valor, se os débitos do emissor são no
- * máximo os créditos, todos são pareados (por id); senão todos ficam ambíguos. Cria só a transferência,
- * e a fatura só é marcada se o valor bater com ela. Nenhum caso com candidato vira gasto.
+ * Exige candidato único dos dois lados. Se o valor bate com o total da fatura ou com a soma das compras (esta
+ * só com o ciclo dentro da janela lida), a fatura é marcada paga; se não bate (pagamento parcial, excedente ou
+ * antecipado), cria só a transferência e nenhuma fatura é marcada.
+ * Favorecido conhecido e diferente do CNPJ do emissor (emissor no mapa) é gasto, na mesma instituição ou não.
+ * Com vários débitos disputando o mesmo crédito na mesma instituição, o marcador "PAGTO ANTEC" na descrição e o
+ * horário a até 60 s do crédito (quando ele tem horário real) desempatam, mas só se sobrar um único débito; o
+ * marcador sozinho nunca pareia. Entre instituições, sem favorecido vai para revisão e só o CNPJ do emissor
+ * disputa os créditos. Por cartão e valor, se esses débitos são no máximo os créditos, todos são pareados
+ * (por id); senão todos ficam ambíguos. PIX sem favorecido não pareado volta para revisão por natureza não
+ * confirmada. Nenhum caso com candidato vira gasto, exceto o terceiro conhecido.
  */
 export function conciliarPagamentosDeFatura(registros: MovimentoClassificado[], origem: ReadonlyMap<string, Origem>, inicio: DataISO) {
   const creditos = registros.filter((r): r is MovimentoClassificado & Credito =>
@@ -40,8 +45,29 @@ export function conciliarPagamentosDeFatura(registros: MovimentoClassificado[], 
   const compete = (d: Debito, c: Credito) => !entre(d, c) ||
     (!!d.favorecido && d.favorecido === CNPJ_DO_EMISSOR[origem.get(c.contaId)?.instituicao ?? ""]);
   const porId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
-  const proximos = (d: Debito) => creditos.filter((c) => d.centavos === c.centavos && Math.abs(Date.parse(d.data) - Date.parse(c.data)) <= JANELA_MS);
+  // Favorecido conhecido e diferente do CNPJ do emissor (emissor no mapa): é gasto, nunca pagamento do cartão.
+  const terceiro = (d: Debito, c: Credito) => !!d.favorecido &&
+    !!CNPJ_DO_EMISSOR[origem.get(c.contaId)?.instituicao ?? ""] && d.favorecido !== CNPJ_DO_EMISSOR[origem.get(c.contaId)?.instituicao ?? ""];
+  const proximos = (d: Debito) => creditos.filter((c) => d.centavos === c.centavos &&
+    Math.abs(Date.parse(d.data) - Date.parse(c.data)) <= JANELA_MS && !terceiro(d, c));
   const candidatos = new Map(debitos.map((d) => [d.id, proximos(d).filter((c) => compete(d, c)).sort(porId)]));
+  // Desempate por evidência de vínculo (só entre candidatos que já batem valor, ±5 dias e cartão): marcador de
+  // pagamento antecipado na descrição e horário a até 60 s do crédito. Só decide se sobrar exatamente um débito.
+  const descartados = new Set<string>();
+  for (const credito of creditos) {
+    const disputam = debitos.filter((d) => candidatos.get(d.id)?.some(({ id }) => id === credito.id));
+    if (disputam.length < 2 || disputam.some((d) => entre(d, credito))) continue;
+    let restantes = disputam;
+    const filtros = [(d: Debito) => MARCADOR_ANTECIPADO.test(d.descricao),
+      (d: Debito) => credito.temHorario && d.temHorario && Math.abs(d.instante - credito.instante) <= 60_000];
+    for (const filtro of filtros) restantes = restantes.filter(filtro).length ? restantes.filter(filtro) : restantes;
+    const [vencedor] = restantes;
+    if (restantes.length !== 1 || !vencedor) continue;
+    for (const d of disputam.filter(({ id }) => id !== vencedor.id)) {
+      candidatos.set(d.id, (candidatos.get(d.id) ?? []).filter(({ id }) => id !== credito.id));
+      descartados.add(d.id);
+    }
+  }
   const debitosPorCredito = new Map<string, number>();
   for (const lista of candidatos.values()) for (const { id } of lista) debitosPorCredito.set(id, (debitosPorCredito.get(id) ?? 0) + 1);
 
@@ -69,6 +95,7 @@ export function conciliarPagamentosDeFatura(registros: MovimentoClassificado[], 
     const lista = candidatos.get(debito.id) ?? [];
     const [credito, ...outros] = lista;
     if (!credito) {
+      if (descartados.has(debito.id)) continue; // perdeu o desempate: segue o fluxo normal
       if (proximos(debito).length) substitutos.set(debito.id, revisao(debito.id, "pagamento_cartao_entre_instituicoes"));
       continue;
     }
@@ -87,11 +114,11 @@ export function conciliarPagamentosDeFatura(registros: MovimentoClassificado[], 
       continue;
     }
     const faturas = faturasQueBatem(debito, credito);
-    if (faturas.length !== 1) {
-      substitutos.set(debito.id, revisao(debito.id, faturas.length ? "pagamento_cartao_ambiguo" : "pagamento_cartao_valor_divergente"));
+    if (faturas.length > 1) {
+      substitutos.set(debito.id, revisao(debito.id, "pagamento_cartao_ambiguo"));
       continue;
     }
-    parear(debito, credito, faturas[0]?.id ?? undefined);
+    parear(debito, credito, faturas[0]?.id ?? undefined); // sem fatura que bata: pagamento parcial/antecipado, só a transferência
   }
 
   for (const lista of grupos.values()) {
@@ -112,6 +139,9 @@ export function conciliarPagamentosDeFatura(registros: MovimentoClassificado[], 
       if (!c || faturas.length > 1) substitutos.set(d.id, revisao(d.id, "pagamento_cartao_ambiguo"));
       else parear(d, c, faturas[0]?.id ?? undefined);
     }
+  }
+  for (const d of debitos) { // PIX sem favorecido que não foi pareado volta para revisão
+    if (d.naoConfirmado && !substitutos.has(d.id)) substitutos.set(d.id, revisao(d.id, "natureza_nao_confirmada"));
   }
   return {
     classificados: registros.filter(({ id }) => !pareados.has(id)).map((r) => substitutos.get(r.id) ?? r),

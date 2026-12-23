@@ -466,3 +466,49 @@ test("MCP: chave distinta, dono explícito, acesso isolado e nenhuma rota de esc
     if (anterior.dono === undefined) delete process.env.MCP_OWNER_USER_ID; else process.env.MCP_OWNER_USER_ID = anterior.dono;
   }
 });
+
+test("ocultar conta, cartão e contrato retira os dados das listagens e do painel sem apagar o histórico", async () => {
+  const corrente = await criarCorrente(prisma, userId);
+  const cartao = await criarNubank(prisma, userId);
+  const outra = await criarCorrente(prisma, userId, "Conta inativa com histórico visível");
+  await prisma.account.updateMany({ where: { id: { in: [cartao, outra] } }, data: { ativo: false } });
+  const fatura = await prisma.invoice.create({
+    data: {
+      accountId: cartao, mesReferencia: "2026-10", status: "fechada",
+      dataFechamento: new Date("2026-10-03"), dataVencimento: new Date("2026-10-10"),
+    },
+  });
+  await prisma.pluggyBill.create({
+    data: { accountId: cartao, pluggyId: "fatura-teste", fechamento: fatura.dataFechamento, vencimento: fatura.dataVencimento, totalCentavos: 2000 },
+  });
+  const contrato = await prisma.loan.create({ data: { userId, instituicao: "Banco de teste", descricao: "Contrato", tipo: "emprestimo" } });
+  const base = { userId, origem: "web" as const, status: "confirmada" as const, dataCompra: new Date("2026-10-02"), mesCompetencia: "2026-10" };
+  await prisma.transaction.createMany({
+    data: [
+      { ...base, accountId: cartao, invoiceId: fatura.id, tipo: "gasto", descricao: "Compra arquivada", valorCentavos: 500 },
+      { ...base, accountId: outra, tipo: "gasto", descricao: "Compra da conta inativa", valorCentavos: 300 },
+      { ...base, accountId: corrente, contaDestinoId: cartao, tipo: "transferencia", descricao: "Transferência arquivada", valorCentavos: 999 },
+    ],
+  });
+
+  await prisma.account.update({ where: { id: cartao }, data: { oculta: true } });
+  await prisma.loan.update({ where: { id: contrato.id }, data: { oculto: true } });
+
+  const get = (rota: string) => request(app.getHttpServer()).get(`/api/${rota}`)
+    .set("x-api-key", CHAVE).set("Cookie", cookieAutenticado).expect(200);
+  const [contas, faturas, lancamentos, contratos, painel] = await Promise.all([
+    get("accounts"), get("invoices"), get("transactions?mes=2026-10"), get("loans"), get("dashboard?mes=2026-10"),
+  ]);
+  expect(contas.body.map(({ id }: { id: string }) => id).sort()).toEqual([corrente, outra].sort());
+  expect(faturas.body).toEqual([]);
+  expect(contratos.body).toEqual([]);
+  expect(lancamentos.body).toMatchObject([{ descricao: "Compra da conta inativa" }]);
+  expect(painel.body.gastos.confirmadosCentavos).toBe(300);
+  expect(painel.body.faturasAbertas).toEqual([]);
+  expect(await prisma.transaction.count()).toBe(3);
+  expect(await prisma.pluggyBill.count()).toBe(1);
+
+  await prisma.account.update({ where: { id: cartao }, data: { oculta: false } });
+  const restaurado = await get("dashboard?mes=2026-10");
+  expect(restaurado.body.gastos.confirmadosCentavos).toBe(2300);
+});

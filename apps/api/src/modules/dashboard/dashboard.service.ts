@@ -23,7 +23,7 @@ export class DashboardService {
     // As compras e as faturas precisam ser lidas no mesmo instante para a diferença não contar compras duas vezes.
     const [linhas, cartoes] = await this.prisma.$transaction([
       this.prisma.transaction.findMany({
-        where: { userId, mesCompetencia: mes, tipo: { in: ["gasto", "receita"] }, status: { not: "cancelada" } },
+        where: { userId, account: { oculta: false }, mesCompetencia: mes, tipo: { in: ["gasto", "receita"] }, status: { not: "cancelada" } },
         select: {
           tipo: true,
           status: true,
@@ -36,7 +36,7 @@ export class DashboardService {
         },
       }),
       this.prisma.creditCard.findMany({
-        where: { account: { userId }, pluggyBills: { some: { vencimento } } },
+        where: { account: { userId, oculta: false }, pluggyBills: { some: { vencimento } } },
         select: {
           accountId: true,
           pluggyBills: { where: { vencimento }, select: { vencimento: true, fechamento: true, totalCentavos: true } },

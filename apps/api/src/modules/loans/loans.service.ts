@@ -32,7 +32,7 @@ export class LoansService {
   async listar(): Promise<ContratoCredito[]> {
     const userId = await usuarioAtualId(this.prisma);
     const contratos = await this.prisma.loan.findMany({
-      where: { userId },
+      where: { userId, oculto: false },
       orderBy: [{ instituicao: "asc" }, { dataContrato: { sort: "desc", nulls: "last" } }, { id: "asc" }],
     });
     return contratos.map(resposta);

@@ -30,6 +30,8 @@ export class TransactionsService {
     return this.prisma.transaction.findMany({
       where: {
         userId,
+        account: { oculta: false },
+        NOT: { contaDestino: { oculta: true } },
         mesCompetencia: filtro.mes ?? mesDe(this.relogio.hoje()),
         ...(accountId !== undefined && { OR: [{ accountId }, { contaDestinoId: accountId }] }),
       },

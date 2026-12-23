@@ -50,7 +50,7 @@ export class InvoicesService {
   async listar(accountId?: string): Promise<FaturaResposta[]> {
     const userId = await usuarioAtualId(this.prisma);
     const faturas = await this.prisma.invoice.findMany({
-      where: { account: { userId }, ...(accountId !== undefined && { accountId }) },
+      where: { account: { userId, oculta: false }, ...(accountId !== undefined && { accountId }) },
       orderBy: [{ mesReferencia: "desc" }, { accountId: "asc" }],
     });
     const totalDe = await this.totais(faturas.map((f) => f.id));
@@ -64,7 +64,7 @@ export class InvoicesService {
   async aPagar(): Promise<PainelMes["faturasAbertas"]> {
     const userId = await usuarioAtualId(this.prisma);
     const faturas = await this.prisma.invoice.findMany({
-      where: { account: { userId }, status: { not: "paga" } },
+      where: { account: { userId, oculta: false }, status: { not: "paga" } },
       include: { account: { select: { nome: true, creditCard: true } } },
       orderBy: [{ dataVencimento: "asc" }, { accountId: "asc" }],
     });

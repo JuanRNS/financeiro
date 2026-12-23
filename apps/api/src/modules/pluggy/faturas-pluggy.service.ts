@@ -37,7 +37,7 @@ export class FaturasPluggyService {
   async listar(): Promise<FaturasPluggy> {
     const userId = await usuarioAtualId(this.prisma);
     const cartoes = await this.prisma.creditCard.findMany({
-      where: { pluggyId: { not: null }, account: { userId, ativo: true } },
+      where: { pluggyId: { not: null }, account: { userId, ativo: true, oculta: false } },
       select: {
         accountId: true,
         account: { select: { nome: true } },
@@ -74,7 +74,7 @@ export class FaturasPluggyService {
     const userId = await usuarioAtualId(this.prisma);
     const desativados = await itensDesativados(this.prisma, userId);
     const cartoes = await this.prisma.creditCard.findMany({
-      where: { pluggyId: { not: null }, account: { userId, ativo: true } },
+      where: { pluggyId: { not: null }, account: { userId, ativo: true, oculta: false } },
       select: { accountId: true, pluggyId: true },
     });
     const pluggy = new PluggyClient({ clientId, clientSecret });

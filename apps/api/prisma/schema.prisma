@@ -97,6 +97,7 @@ model Account {
   saldoPluggyCentavos      Int?      @map("saldo_pluggy_centavos")
   saldoPluggyAtualizadoEm  DateTime? @map("saldo_pluggy_atualizado_em")
   ativo        Boolean   @default(true)
+  oculta       Boolean   @default(false)
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
@@ -146,6 +147,7 @@ model Loan {
   userId                 String    @map("user_id")
   pluggyId               String?   @map("pluggy_id")
   instituicao            String
+  oculto                 Boolean   @default(false)
   descricao              String
   tipo                   TipoContratoCredito
   valorContratadoCentavos Int?     @map("valor_contratado_centavos")

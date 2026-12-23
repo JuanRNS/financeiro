@@ -20,12 +20,13 @@ let corrente: string;
 let nubank: string;
 let gastoId: string;
 let receitaId: string;
+let hoje = relogioFixo.hoje();
 
 beforeAll(async () => {
   await prepararBanco();
   modulo = await Test.createTestingModule({ imports: [PrismaModule, RelogioModule, DashboardModule] })
     .overrideProvider(Relogio)
-    .useValue(relogioFixo)
+    .useValue({ hoje: () => hoje })
     .compile();
   await modulo.init();
   prisma = modulo.get(PrismaService);
@@ -35,6 +36,7 @@ beforeAll(async () => {
 afterAll(() => modulo.close());
 
 beforeEach(async () => {
+  hoje = relogioFixo.hoje();
   await limparBanco(prisma);
   userId = await criarUsuario(prisma);
   corrente = await criarCorrente(prisma, userId);
@@ -48,7 +50,7 @@ type Linha = {
   valor: number;
   status: "prevista" | "confirmada" | "cancelada";
   mes?: string;
-  extra?: { installmentPurchaseId?: string; recurrenceId?: string; accountId?: string; invoiceId?: string };
+  extra?: { installmentPurchaseId?: string; recurrenceId?: string; accountId?: string; invoiceId?: string; contaDestinoId?: string };
 };
 
 async function lancar({ tipo, valor, status, mes = "2026-10", extra }: Linha): Promise<void> {
@@ -122,4 +124,103 @@ test("lista as faturas a pagar (fechadas e a aberta do ciclo atual), por vencime
     { invoiceId: novembro.id, conta: "Nubank", mesReferencia: "2026-11", dataVencimento: "2026-11-10", totalCentavos: 8000, status: "aberta" },
   ]);
   expect(faturasAbertas.map((f) => f.invoiceId)).not.toContain(dezembro.id);
+});
+
+const FATURAS_SEM_DETALHAMENTO = "Faturas sem detalhamento";
+const DEZEMBRO = "2026-12";
+
+function importarFatura({
+  id = "fatura-banco", vencimento = "2026-12-17", fechamento = "2026-12-10",
+  total = 372633, pagoCentavos = 373000,
+}: { id?: string; vencimento?: string; fechamento?: string | null; total?: number; pagoCentavos?: number | null } = {}) {
+  return prisma.pluggyBill.create({
+    data: {
+      accountId: nubank, pluggyId: id, vencimento: paraDate(vencimento),
+      fechamento: fechamento ? paraDate(fechamento) : null, totalCentavos: total, pagoCentavos,
+    },
+  });
+}
+
+function faturaLocal(fechamento = "2026-12-10", vencimento = "2026-12-17") {
+  return prisma.invoice.create({
+    data: {
+      accountId: nubank, mesReferencia: DEZEMBRO, status: "paga",
+      dataFechamento: paraDate(fechamento), dataVencimento: paraDate(vencimento),
+    },
+  });
+}
+
+test("inclui a fatura do Amex sem detalhamento, sem somar seus dois pagamentos", async () => {
+  hoje = "2026-12-21";
+  await importarFatura();
+  for (const valor of [310000, 63000]) {
+    await lancar({ tipo: "transferencia", valor, status: "confirmada", mes: DEZEMBRO, extra: { contaDestinoId: nubank } });
+  }
+
+  const resultado = await painel.painel(DEZEMBRO);
+  expect(resultado.gastos).toEqual({ previstosCentavos: 0, confirmadosCentavos: 372633 });
+  expect(resultado.saldoProjetadoCentavos).toBe(-372633);
+  expect(resultado.gastosPorCategoria).toMatchObject([{ categoria: FATURAS_SEM_DETALHAMENTO, totalCentavos: 372633 }]);
+  expect(await prisma.transaction.count()).toBe(2);
+});
+
+test("o complemento diminui com os detalhes da fatura, inclusive gastos manuais, e desaparece quando o total bate", async () => {
+  hoje = "2026-12-21";
+  await importarFatura();
+  const local = await faturaLocal();
+  const extra = { accountId: nubank, invoiceId: local.id };
+  await lancar({ tipo: "gasto", valor: 120000, status: "confirmada", mes: DEZEMBRO, extra });
+  await lancar({ tipo: "gasto", valor: 5000, status: "cancelada", mes: DEZEMBRO, extra });
+
+  const parcial = await painel.painel(DEZEMBRO);
+  expect(parcial.gastos.confirmadosCentavos).toBe(372633);
+  expect(parcial.gastosPorCategoria).toMatchObject([
+    { categoria: FATURAS_SEM_DETALHAMENTO, totalCentavos: 252633 },
+    { categoria: "Categoria de gasto", totalCentavos: 120000 },
+  ]);
+
+  await lancar({ tipo: "gasto", valor: 252633, status: "confirmada", mes: DEZEMBRO, extra });
+  const completa = await painel.painel(DEZEMBRO);
+  expect(completa.gastos.confirmadosCentavos).toBe(372633);
+  expect(completa.gastosPorCategoria).toMatchObject([{ categoria: "Categoria de gasto", totalCentavos: 372633 }]);
+});
+
+test("respeita a competência do vencimento e o corte de faturas sem data de fechamento", async () => {
+  hoje = "2026-12-09";
+  await importarFatura({ fechamento: null, pagoCentavos: null });
+  expect((await painel.painel(DEZEMBRO)).gastos.confirmadosCentavos).toBe(0);
+  hoje = "2026-12-17";
+  expect((await painel.painel("2026-11")).gastos.confirmadosCentavos).toBe(0);
+  expect((await painel.painel(DEZEMBRO)).gastos.confirmadosCentavos).toBe(372633);
+});
+
+test("ignora fatura ainda aberta e não escolhe entre dois ciclos bancários do mesmo cartão", async () => {
+  hoje = "2026-12-09";
+  await importarFatura();
+  expect((await painel.painel(DEZEMBRO)).gastos.confirmadosCentavos).toBe(0);
+  hoje = "2026-12-21";
+  await importarFatura({ id: "outra-fatura" });
+  expect((await painel.painel(DEZEMBRO)).gastos.confirmadosCentavos).toBe(0);
+});
+
+test("não acrescenta o total do banco quando o ciclo local tem fechamento diferente", async () => {
+  hoje = "2026-12-21";
+  await importarFatura();
+  const local = await faturaLocal("2026-12-11");
+  await lancar({ tipo: "gasto", valor: 250000, status: "confirmada", mes: DEZEMBRO, extra: { accountId: nubank, invoiceId: local.id } });
+  const resultado = await painel.painel(DEZEMBRO);
+  expect(resultado.gastos.confirmadosCentavos).toBe(250000);
+  expect(resultado.gastosPorCategoria).toMatchObject([{ categoria: "Categoria de gasto", totalCentavos: 250000 }]);
+});
+
+test("créditos indevidos no PAN não viram complemento de uma fatura com compras detalhadas", async () => {
+  hoje = "2026-12-21";
+  await importarFatura({ fechamento: "2026-12-03", vencimento: "2026-12-13", total: 202816, pagoCentavos: null });
+  const local = await faturaLocal("2026-12-03", "2026-12-13");
+  for (const valor of [203713, -897, -75000, -695274]) {
+    await lancar({ tipo: "gasto", valor, status: "confirmada", mes: DEZEMBRO, extra: { accountId: nubank, invoiceId: local.id } });
+  }
+  const resultado = await painel.painel(DEZEMBRO);
+  expect(resultado.gastos.confirmadosCentavos).toBe(-567458);
+  expect(resultado.gastosPorCategoria).toMatchObject([{ categoria: "Categoria de gasto", totalCentavos: -567458 }]);
 });

@@ -11,7 +11,7 @@ import { SincronizacaoCreditoService } from "../loans/sincronizacao-credito.serv
 import { itensConfigurados } from "./itens-configurados";
 import { PreviaSincronizacaoService } from "./previa-sincronizacao.service";
 import { PluggyErro } from "./pluggy.client";
-import { guardarSaldos, saldoInformado } from "./saldos-pluggy.service";
+import { guardarSaldos, guardarSnapshots, saldoInformado } from "./saldos-pluggy.service";
 import type { MovimentoClassificado } from "./classificar-movimentos";
 import { MOTIVOS_RESOLVIDOS } from "./conciliacao-pluggy.service";
 import { MOTIVO_CONCILIACAO_TRIPLA, MOTIVO_EVIDENCIA } from "./pagamento-fatura-conciliacao";
@@ -67,7 +67,6 @@ export class SincronizacaoMovimentosService {
     const itens = await itensConfigurados(this.prisma, userId);
     if (virada) itens.delete(virada.excluirItemDaColeta);
     const coleta = await this.previa.coletar(inicio, itens, true);
-    if (!virada) await guardarSaldos(this.prisma, userId, coleta.contasBancarias);
     if (coleta.resumo.falhas || coleta.resumo.conexoesSemContas || !coleta.origemPorConta.size) {
       return { lancados: 0, pendentes: 0, falhas: coleta.resumo.falhas + coleta.resumo.conexoesSemContas, coletaIncompleta: true };
     }
@@ -80,7 +79,9 @@ export class SincronizacaoMovimentosService {
       if ([...coleta.origemPorConta.values()].some(({ itemId }) => idsPausados.has(itemId))) {
         return { lancados: 0, pendentes: 0, falhas: 0, coletaIncompleta: true };
       }
+      if (!virada) await guardarSaldos(tx, userId, coleta.contasBancarias);
       const contas = await this.prepararContas(tx, userId, coleta);
+      if (!virada) await guardarSnapshots(tx, userId, [...coleta.origemPorConta.values()], inicio);
       const categorias = new Map(await Promise.all((["gasto", "receita"] as const).map(async (tipo) => {
         const categoria = await tx.category.upsert({
           where: { userId_nome_tipo: { userId, nome: "Outros", tipo } }, update: {},
@@ -141,12 +142,14 @@ export class SincronizacaoMovimentosService {
           userId, externalId: id, itemId: origem.itemId, contaId: origem.conta.id,
           contaNome: `${origem.instituicao} · ${origem.conta.name}`, data: data ? paraDate(data) : null,
           centavos: valor !== null && cabeNoBanco(centavos(valor)) ? centavos(valor) : null,
+          ocorridoEm: z.iso.datetime({ offset: true }).safeParse(txBanco.date).success ? new Date(txBanco.date) : null,
+          tipoConta: origem.conta.type, faseBanco: txBanco.status,
           descricao: txBanco.description?.trim() || "Movimento bancário",
         };
         const atual = await tx.pluggyMovimento.upsert({
           where: { userId_externalId: { userId, externalId: id } },
           create: { ...registro, motivo },
-          update: {},
+          update: { ocorridoEm: registro.ocorridoEm, tipoConta: registro.tipoConta, faseBanco: registro.faseBanco },
           select: { motivo: true },
         });
         if (atual.motivo !== motivo && !MOTIVOS_RESOLVIDOS.includes(atual.motivo)) {
@@ -190,21 +193,8 @@ export class SincronizacaoMovimentosService {
         if (existente.userId === userId && existente.ativo) contas.set(id, existente.id);
         continue;
       }
-      if (conta.balance == null) continue;
-      let saldoInicial = centavos(conta.balance);
-      for (const { conta: origem, transacao } of coleta.movimentos) {
-        if (origem.id !== id || transacao.status !== "POSTED" || transacao.date.slice(0, 10) < coleta.resumo.inicio ||
-            transacao.date.slice(0, 10) > this.relogio.hoje()) continue;
-        const valor = transacao.amountInAccountCurrency ?? (transacao.currencyCode === "BRL" ? transacao.amount : null);
-        if (valor === null) {
-          saldoInicial = NaN;
-          break;
-        }
-        saldoInicial -= centavos(valor);
-      }
-      if (!cabeNoBanco(saldoInicial)) continue;
       const nome = `${instituicao} · ${conta.name} · ${id.slice(-8)}`;
-      const salva = await tx.account.create({ data: { userId, tipo: "corrente", nome, pluggyContaId: id, saldoInicial, ...saldoInformado(conta) } });
+      const salva = await tx.account.create({ data: { userId, tipo: "corrente", nome, pluggyContaId: id, ...saldoInformado(conta) } });
       contas.set(id, salva.id);
     }
     return contas;

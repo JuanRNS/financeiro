@@ -11,7 +11,7 @@ function entrada(overrides: Partial<Parameters<typeof calcularCaixa>[0]> = {}): 
     mes: "2026-12",
     hoje: "2026-12-21",
     disponibilidade: { saldoCentavos: 100_000, atualizadoEm: "2026-12-20T10:00:00.000Z", contas: [conta] },
-    saldoInicialHistoricoCentavos: null,
+    saldoInicialHistoricoCentavos: 75_000,
     saldoFinalHistoricoCentavos: null,
     movimentos: [],
     pendencias: [],
@@ -20,11 +20,12 @@ function entrada(overrides: Partial<Parameters<typeof calcularCaixa>[0]> = {}): 
   };
 }
 
-test("mês atual usa o saldo bancário como referência e soma pendências vencidas uma só vez", () => {
+test("mês atual mantém o saldo inicial histórico, usa a referência bancária e soma atrasos uma vez", () => {
   const caixa = calcularCaixa(entrada({
     movimentos: [
       { data: "2026-12-04", tipo: "receita", centavos: 70_000 },
       { data: "2026-12-08", tipo: "gasto", centavos: 15_000 },
+      { data: "2026-12-25", tipo: "gasto", centavos: 2_000 },
     ],
     pendencias: [
       { data: "2026-11-28", tipo: "gasto", centavos: 12_000 },
@@ -34,11 +35,11 @@ test("mês atual usa o saldo bancário como referência e soma pendências venci
   }));
 
   expect(caixa).toMatchObject({
-    periodo: "atual", saldoInicialCentavos: 100_000, saldoBancarioAtualCentavos: 100_000,
+    periodo: "atual", saldoInicialCentavos: 75_000, saldoBancarioAtualCentavos: 100_000,
     receitasRecebidasCentavos: 70_000, despesasPagasCentavos: 15_000,
     receitasPendentesCentavos: 30_000, despesasPendentesCentavos: 20_000,
     despesasVencidasCentavos: 20_000, resultadoRealizadoCentavos: 55_000,
-    saldoFinalCentavos: 110_000, saldoTransportadoCentavos: 110_000,
+    saldoFinalCentavos: 108_000, saldoTransportadoCentavos: 108_000,
   });
 });
 
@@ -60,11 +61,11 @@ test("mês histórico usa os saldos comprovados e omite a conta atual", () => {
     saldoBancarioAtualCentavos: null, saldoBancarioAtualizadoEm: null, contas: [],
     receitasRecebidasCentavos: 20_000, despesasPagasCentavos: 9_000,
     despesasPendentesCentavos: 0, despesasVencidasCentavos: 0,
-    resultadoRealizadoCentavos: 11_000, saldoTransportadoCentavos: null,
+    resultadoRealizadoCentavos: 11_000, saldoTransportadoCentavos: 91_000,
   });
 });
 
-test("mês futuro acumula pendências até o mês e mantém saldo negativo", () => {
+test("mês futuro transporta o saldo anterior, soma fluxos por data e reporta pendências só do mês", () => {
   const caixa = calcularCaixa(entrada({
     mes: "2027-01",
     movimentos: [
@@ -78,11 +79,34 @@ test("mês futuro acumula pendências até o mês e mantém saldo negativo", () 
     ],
   }));
   expect(caixa).toMatchObject({
-    periodo: "futuro", saldoInicialCentavos: 100_000, saldoBancarioAtualCentavos: 100_000,
-    despesasPagasCentavos: 100_000, despesasPendentesCentavos: 155_000,
-    despesasVencidasCentavos: 130_000, saldoFinalCentavos: -155_000,
+    periodo: "futuro", saldoInicialCentavos: -30_000, saldoBancarioAtualCentavos: null,
+    saldoBancarioAtualizadoEm: null, contas: [], despesasPagasCentavos: 0,
+    despesasPendentesCentavos: 25_000, despesasVencidasCentavos: 0, saldoFinalCentavos: -155_000,
     saldoTransportadoCentavos: -155_000, insuficienciaCentavos: 155_000,
   });
+});
+
+test("mês futuro após um histórico conhecido usa o saldo final histórico como base de transporte", () => {
+  const historico = calcularCaixa(entrada({
+    mes: "2026-11", saldoInicialHistoricoCentavos: 70_000, saldoFinalHistoricoCentavos: 90_000,
+  }));
+  const seguinte = calcularCaixa(entrada({
+    mes: "2026-12", hoje: "2026-11-21", disponibilidade: { saldoCentavos: null, atualizadoEm: null, contas: [] },
+    saldoInicialHistoricoCentavos: historico.saldoTransportadoCentavos,
+    movimentos: [{ data: "2026-12-10", tipo: "receita", centavos: 15_000 }],
+  }));
+  expect(historico.saldoTransportadoCentavos).toBe(90_000);
+  expect(seguinte.saldoInicialCentavos).toBe(90_000);
+  expect(seguinte.saldoFinalCentavos).toBe(105_000);
+});
+
+test("mês atual conserva saldo inicial desconhecido sem substituir pelo saldo do banco", () => {
+  const caixa = calcularCaixa(entrada({
+    saldoInicialHistoricoCentavos: null,
+    disponibilidade: { saldoCentavos: 23_456, atualizadoEm: "2026-12-21T12:00:00Z", contas: [conta] },
+  }));
+  expect(caixa.saldoInicialCentavos).toBeNull();
+  expect(caixa.saldoFinalCentavos).toBe(23_456);
 });
 
 test("saldo desconhecido permanece nulo, respeita limitações e não mascara fluxos negativos", () => {

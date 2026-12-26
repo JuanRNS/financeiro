@@ -1,3 +1,4 @@
+import { centavosPluggy } from "./centavos-pluggy";
 import { Injectable, ServiceUnavailableException } from "@nestjs/common";
 import { z } from "zod";
 import type { DataISO } from "@financeiro/shared";
@@ -12,7 +13,7 @@ const dataHora = z.iso.datetime({ offset: true });
 
 export function saldoInformado(conta: PluggyConta) {
   if (conta.type !== "BANK" || conta.currencyCode !== "BRL" || conta.balance == null) return null;
-  const saldoPluggyCentavos = Math.round(conta.balance * 100);
+  const saldoPluggyCentavos = centavosPluggy(conta.balance);
   if (!Number.isInteger(saldoPluggyCentavos) || saldoPluggyCentavos < -2_147_483_648 || saldoPluggyCentavos > 2_147_483_647) return null;
   const data = dataHora.safeParse(conta.updatedAt).data;
   return { saldoPluggyCentavos, saldoPluggyAtualizadoEm: data ? new Date(data) : null };
@@ -44,7 +45,7 @@ export async function guardarSnapshots(
 ): Promise<void> {
   for (const { conta, itemId } of contas) {
     const saldo = saldoInformado(conta);
-    if (!saldo?.saldoPluggyAtualizadoEm || conta.subtype?.toUpperCase().includes("SAVINGS")) continue;
+    if (!saldo?.saldoPluggyAtualizadoEm) continue;
     const account = await tx.account.findFirst({
       where: { userId, pluggyContaId: conta.id, tipo: "corrente" }, select: { id: true },
     });
@@ -55,7 +56,7 @@ export async function guardarSnapshots(
       create: { accountId: account.id, atualizadoEm: saldo.saldoPluggyAtualizadoEm,
         observadoEm: new Date(), itemId, subtipo: conta.subtype ?? null, centavos: saldo.saldoPluggyCentavos,
         extratoDesde: extratoDesde ? new Date(extratoDesde) : null },
-      update: { observadoEm: new Date(), itemId, subtipo: conta.subtype ?? null, centavos: saldo.saldoPluggyCentavos,
+      update: { observadoEm: new Date(), itemId, subtipo: conta.subtype ?? null,
         ...(extratoDesde && { extratoDesde: new Date(extratoDesde) }) },
     });
   }

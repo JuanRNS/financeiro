@@ -1,3 +1,4 @@
+import { dataNoMes, somarMeses } from "@financeiro/shared";
 import type { CaixaMes, ContaDisponibilidade, DataISO, LimitacaoCaixa, Mes } from "@financeiro/shared";
 
 export type FluxoCaixa = { data: DataISO; tipo: "receita" | "gasto"; centavos: number };
@@ -18,10 +19,7 @@ export interface CalcularCaixaEntrada {
 }
 
 const inicioMes = (mes: Mes): DataISO => `${mes}-01`;
-const fimMes = (mes: Mes): DataISO => {
-  const [ano, numeroMes] = mes.split("-").map(Number);
-  return `${mes}-${String(new Date(Date.UTC(ano, numeroMes, 0)).getUTCDate()).padStart(2, "0")}`;
-};
+const fimMes = (mes: Mes): DataISO => dataNoMes(mes, 31);
 
 function inteiroSeguro(valor: number, nome: string): number {
   if (!Number.isSafeInteger(valor)) throw new RangeError(`${nome} deve ser um inteiro seguro em centavos`);
@@ -77,7 +75,7 @@ export function calcularCaixa(entrada: CalcularCaixaEntrada): CaixaMes {
   const saldoInicialCentavos = historico || atual
     ? entrada.saldoInicialHistoricoCentavos
     : disponibilidade.saldoCentavos !== null
-      ? somar(disponibilidade.saldoCentavos, fluxoProjetadoAte(entrada, fimMes(mesAnterior(mes))))
+      ? somar(disponibilidade.saldoCentavos, fluxoProjetadoAte(entrada, fimMes(somarMeses(mes, -1))))
       : entrada.saldoInicialHistoricoCentavos;
   const saldoFinalCentavos = historico
     ? entrada.saldoFinalHistoricoCentavos
@@ -88,7 +86,7 @@ export function calcularCaixa(entrada: CalcularCaixaEntrada): CaixaMes {
       )
       : saldoInicialCentavos === null ? null : somar(
         saldoInicialCentavos,
-        fluxoProjetadoEntre(entrada, fimMes(mesAnterior(mes)), ultimo),
+        fluxoProjetadoEntre(entrada, fimMes(somarMeses(mes, -1)), ultimo),
       );
   const saldoTransportadoCentavos = historico ? entrada.saldoFinalHistoricoCentavos : saldoFinalCentavos;
 
@@ -109,12 +107,6 @@ export function calcularCaixa(entrada: CalcularCaixaEntrada): CaixaMes {
     contas: atual ? disponibilidade.contas : [],
     limitacoes: [...entrada.limitacoes],
   };
-}
-
-function mesAnterior(mes: Mes): Mes {
-  const [ano, numeroMes] = mes.split("-").map(Number);
-  const data = new Date(Date.UTC(ano, numeroMes - 2, 1));
-  return `${data.getUTCFullYear()}-${String(data.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
 /** Fluxos posteriores ao saldo de referência, limitados por data e aplicados uma única vez. */

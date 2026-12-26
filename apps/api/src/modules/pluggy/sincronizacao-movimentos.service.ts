@@ -10,6 +10,7 @@ import { paraDate } from "../transactions/datas";
 import { SincronizacaoCreditoService } from "../loans/sincronizacao-credito.service";
 import { itensConfigurados } from "./itens-configurados";
 import { PreviaSincronizacaoService } from "./previa-sincronizacao.service";
+import { centavosPluggy as centavos } from "./centavos-pluggy";
 import { PluggyErro } from "./pluggy.client";
 import { guardarSaldos, guardarSnapshots, saldoInformado } from "./saldos-pluggy.service";
 import type { MovimentoClassificado } from "./classificar-movimentos";
@@ -18,7 +19,7 @@ import { MOTIVO_CONCILIACAO_TRIPLA, MOTIVO_EVIDENCIA } from "./pagamento-fatura-
 import { pagamentosCompartilhados, situacaoPagamento, valorPagoDaFatura } from "./pagamentos-fatura-pluggy";
 
 const dataISO = z.iso.date();
-const centavos = (valor: number) => Math.round(valor * 100);
+const dataHora = z.iso.datetime({ offset: true });
 const cabeNoBanco = (valor: number) => Number.isInteger(valor) && valor >= -2_147_483_648 && valor <= 2_147_483_647;
 /** Resumo seguro de uma falha para o log: nunca a mensagem original, que pode carregar dados ou segredos. */
 function resumoDoErro(erro: unknown): string {
@@ -27,7 +28,11 @@ function resumoDoErro(erro: unknown): string {
 }
 
 type Coleta = Awaited<ReturnType<PreviaSincronizacaoService["coletar"]>>;
-type Registro = Omit<Prisma.PluggyMovimentoCreateManyInput, "motivo">;
+type Registro = Omit<Prisma.PluggyMovimentoCreateManyInput, "motivo"> & {
+  ocorridoEm: Date | null;
+  tipoConta: string;
+  faseBanco: string;
+};
 type IntegracaoInicial = {
   excluirItemDaColeta: string;
   concluir: (tx: Prisma.TransactionClient, userId: string) => Promise<void>;
@@ -130,8 +135,15 @@ export class SincronizacaoMovimentosService {
         }
       }
 
+      // Conserva evidência de extrato inclusive para IDs já resolvidos em uma coleta anterior.
+      const registros = new Map(estagios);
+      for (const [id, { transacao, conta }] of raw) {
+        if (conta.type === "BANK" && transacao.status === "POSTED" && !registros.has(id)) {
+          registros.set(id, "revisao_extrato");
+        }
+      }
       let pendentes = 0;
-      for (const [id, motivo] of estagios) {
+      for (const [id, motivo] of registros) {
         const movimento = raw.get(id);
         const origem = movimento && coleta.origemPorConta.get(movimento.conta.id);
         const data = dataISO.safeParse(movimento?.transacao.date.slice(0, 10)).data;
@@ -142,20 +154,28 @@ export class SincronizacaoMovimentosService {
           userId, externalId: id, itemId: origem.itemId, contaId: origem.conta.id,
           contaNome: `${origem.instituicao} · ${origem.conta.name}`, data: data ? paraDate(data) : null,
           centavos: valor !== null && cabeNoBanco(centavos(valor)) ? centavos(valor) : null,
-          ocorridoEm: z.iso.datetime({ offset: true }).safeParse(txBanco.date).success ? new Date(txBanco.date) : null,
+          ocorridoEm: dataHora.safeParse(txBanco.date).success ? new Date(txBanco.date) : null,
           tipoConta: origem.conta.type, faseBanco: txBanco.status,
           descricao: txBanco.description?.trim() || "Movimento bancário",
         };
         const atual = await tx.pluggyMovimento.upsert({
           where: { userId_externalId: { userId, externalId: id } },
           create: { ...registro, motivo },
-          update: { ocorridoEm: registro.ocorridoEm, tipoConta: registro.tipoConta, faseBanco: registro.faseBanco },
-          select: { motivo: true },
+          update: {},
+          select: { motivo: true, ocorridoEm: true, centavos: true, data: true },
         });
-        if (atual.motivo !== motivo && !MOTIVOS_RESOLVIDOS.includes(atual.motivo)) {
-          await tx.pluggyMovimento.update({ where: { userId_externalId: { userId, externalId: id } }, data: { motivo } });
-        }
-        if (!MOTIVOS_RESOLVIDOS.includes(motivo) && motivo !== MOTIVO_EVIDENCIA) pendentes++;
+        const alterado = atual.centavos !== registro.centavos ||
+          (atual.data?.getTime() ?? null) !== (registro.data instanceof Date ? registro.data.getTime() : null) ||
+          (!!atual.ocorridoEm && !!registro.ocorridoEm && +atual.ocorridoEm !== +registro.ocorridoEm);
+        const motivoFinal = estagios.has(id) && !MOTIVOS_RESOLVIDOS.includes(atual.motivo) ? motivo : atual.motivo;
+        await tx.pluggyMovimento.update({
+          where: { userId_externalId: { userId, externalId: id } },
+          data: {
+            motivo: motivoFinal, ocorridoEm: atual.ocorridoEm ?? registro.ocorridoEm, tipoConta: registro.tipoConta,
+            faseBanco: alterado ? "DIVERGENTE" : registro.faseBanco,
+          },
+        });
+        if (estagios.has(id) && !MOTIVOS_RESOLVIDOS.includes(motivoFinal) && motivoFinal !== MOTIVO_EVIDENCIA) pendentes++;
       }
       if (virada) {
         if (!lancados || !pendentes) throw new Error("a primeira importação não atingiu os critérios da virada");
@@ -193,8 +213,25 @@ export class SincronizacaoMovimentosService {
         if (existente.userId === userId && existente.ativo) contas.set(id, existente.id);
         continue;
       }
+      const saldo = saldoInformado(conta);
+      let saldoInicial = saldo?.saldoPluggyCentavos ?? null;
+      if (saldoInicial !== null) {
+        for (const { conta: origem, transacao } of coleta.movimentos) {
+          if (origem.id !== id || transacao.status !== "POSTED" || transacao.date.slice(0, 10) < coleta.resumo.inicio ||
+              transacao.date.slice(0, 10) > this.relogio.hoje()) continue;
+          const valor = transacao.amountInAccountCurrency ?? (transacao.currencyCode === "BRL" ? transacao.amount : null);
+          if (valor === null) {
+            saldoInicial = null;
+            break;
+          }
+          saldoInicial -= centavos(valor);
+        }
+      }
       const nome = `${instituicao} · ${conta.name} · ${id.slice(-8)}`;
-      const salva = await tx.account.create({ data: { userId, tipo: "corrente", nome, pluggyContaId: id, ...saldoInformado(conta) } });
+      const salva = await tx.account.create({ data: {
+        userId, tipo: "corrente", nome, pluggyContaId: id, ...saldo,
+        ...(saldoInicial !== null && cabeNoBanco(saldoInicial) && { saldoInicial }),
+      } });
       contas.set(id, salva.id);
     }
     return contas;

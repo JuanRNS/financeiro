@@ -22,7 +22,7 @@ export interface CaixaMes {
   periodo: "historico" | "atual" | "futuro";
   saldoInicialCentavos: number | null;
   saldoBancarioAtualCentavos: number | null;
-  /** Carimbo mais antigo entre os saldos incluídos; as datas individuais ficam em contas. */
+  /** Referência da disponibilidade consolidada. Cada conta conserva o carimbo próprio. */
   saldoBancarioAtualizadoEm: string | null;
   receitasRecebidasCentavos: number;
   receitasPendentesCentavos: number;
@@ -52,6 +52,7 @@ export interface PainelMes {
     mesReferencia: Mes;
     dataVencimento: DataISO;
     totalCentavos: number;
+    restanteCentavos?: number;
     status: StatusFatura;
   }[];
   gastosPorCategoria: { categoria: string; cor: string; totalCentavos: number }[];

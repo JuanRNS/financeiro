@@ -1,117 +1,161 @@
-import type { DataISO, LimitacaoCaixa, Mes } from "@financeiro/shared";
-import type { Prisma } from "../../generated/prisma/client";
-import type { ContaDisponibilidade } from "@financeiro/shared";
+import { hojeSP, mesDe, somarMeses } from "@financeiro/shared";
+import type { ContaDisponibilidade, DataISO, LimitacaoCaixa, Mes } from "@financeiro/shared";
+import type { Prisma, SaldoBancarioSnapshot } from "../../generated/prisma/client";
 
 export type DisponibilidadeCaixa = {
-  disponibilidade: {
-    saldoCentavos: number | null;
-    atualizadoEm: string | null;
-    contas: ContaDisponibilidade[];
-  };
+  disponibilidade: { saldoCentavos: number | null; atualizadoEm: string | null; contas: ContaDisponibilidade[] };
   saldoInicialHistoricoCentavos: number | null;
   saldoFinalHistoricoCentavos: number | null;
   limitacoes: LimitacaoCaixa[];
 };
 
-const TIPOS_CORRENTE = new Set(["CHECKING", "CHECKING_ACCOUNT", "CURRENT_ACCOUNT"]);
-const msDia = 86_400_000;
-const inicioMes = (mes: Mes): DataISO => `${mes}-01`;
-const fimMes = (mes: Mes): DataISO => {
-  const [ano, numero] = mes.split("-").map(Number);
-  return `${ano}-${String(new Date(Date.UTC(ano, numero, 0)).getUTCDate()).padStart(2, "0")}`;
-};
-const isoData = (data: Date): DataISO => data.toISOString().slice(0, 10);
-const deduplicar = (xs: LimitacaoCaixa[]) => [...new Set(xs)];
+type Movimento = { data: Date | null; ocorridoEm: Date | null; centavos: number | null; faseBanco: string | null };
+type ContaComEvidencia = { conta: ContaDisponibilidade; amostras: SaldoBancarioSnapshot[]; movimentos: Movimento[] };
 
-/** Obtém saldo corrente e só reconstrói meses encerrados quando há cobertura bancária comprovável. */
+const TIPOS_CORRENTE = new Set(["CHECKING", "CHECKING_ACCOUNT", "CURRENT_ACCOUNT"]);
+const instanteDaVirada = (mes: Mes) => new Date(`${mes}-01T00:00:00-03:00`);
+
+function temCobertura(amostra: SaldoBancarioSnapshot, de: Date, ate: Date): boolean {
+  if (!amostra.extratoDesde || amostra.observadoEm < ate) return false;
+  const inicio = amostra.extratoDesde.toISOString().slice(0, 10);
+  // A janela de uma coleta pode ser menor que a solicitada ao provedor.
+  const janelaMaxima = `${somarMeses(mesDe(hojeSP(amostra.observadoEm)), -11)}-01`;
+  const dia = hojeSP(de);
+  return inicio <= dia && janelaMaxima <= dia;
+}
+
+function variacao(movimentos: Movimento[], de: Date, ate: Date): number | null {
+  let total = 0;
+  for (const m of movimentos) {
+    if (m.ocorridoEm) {
+      if (m.ocorridoEm <= de || m.ocorridoEm > ate) continue;
+    } else if (m.data) {
+      const dia = m.data.toISOString().slice(0, 10);
+      if (dia < hojeSP(de) || dia > hojeSP(ate)) continue;
+      if (dia === hojeSP(de) || dia === hojeSP(ate)) return null;
+    } else {
+      return null;
+    }
+    if (m.faseBanco !== "POSTED" || m.centavos === null) return null;
+    total += m.centavos;
+  }
+  return total;
+}
+
+function saldoNaVirada(evidencia: ContaComEvidencia, corte: Date): number | null {
+  const { amostras, movimentos } = evidencia;
+  const anterior = amostras.find((a) => a.atualizadoEm <= corte);
+  if (!anterior) return null;
+  if (+anterior.atualizadoEm === +corte) return anterior.centavos;
+  const posterior = amostras.findLast((a) => a.atualizadoEm > corte && temCobertura(a, anterior.atualizadoEm, a.atualizadoEm));
+  if (!posterior) return null;
+  const total = variacao(movimentos, anterior.atualizadoEm, posterior.atualizadoEm);
+  if (total === null || anterior.centavos + total !== posterior.centavos) return null;
+  const ateCorte = variacao(movimentos, anterior.atualizadoEm, corte);
+  return ateCorte === null ? null : anterior.centavos + ateCorte;
+}
+
+function consolidarHistorico(contas: ContaComEvidencia[], corte: Date): number | null {
+  if (!contas.length) return null;
+  let saldo = 0;
+  for (const conta of contas) {
+    const amostra = saldoNaVirada(conta, corte);
+    if (amostra === null) return null;
+    saldo += amostra;
+  }
+  return saldo;
+}
+
 export async function carregarDisponibilidade(
   tx: Prisma.TransactionClient, userId: string, mes: Mes, hoje: DataISO,
 ): Promise<DisponibilidadeCaixa> {
-  const todasContas = await tx.account.findMany({
-    where: { userId, tipo: "corrente", ativo: true, oculta: false, pluggyContaId: { not: null } },
-    select: { id: true, nome: true, pluggyContaId: true, saldoPluggyCentavos: true, saldoPluggyAtualizadoEm: true },
+  const atual = mesDe(hoje);
+  const historico = mes < atual;
+  const candidatas = await tx.account.findMany({
+    where: { userId, tipo: "corrente", ...(historico ? {} : { ativo: true }), oculta: false, pluggyContaId: { not: null } },
+    select: {
+      id: true, nome: true, pluggyContaId: true, saldoPluggyCentavos: true, saldoPluggyAtualizadoEm: true,
+      saldosHistoricos: { orderBy: { atualizadoEm: "desc" } },
+    },
     orderBy: { createdAt: "asc" },
   });
-  const conexoes = await tx.pluggyConnection.findMany({ where: { userId }, select: { itemId: true, ativa: true } });
-  const snapshots = await tx.saldoBancarioSnapshot.findMany({
-    where: { accountId: { in: todasContas.map((a) => a.id) } }, orderBy: { atualizadoEm: "desc" },
-    select: { accountId: true, atualizadoEm: true, observadoEm: true, itemId: true, subtipo: true, centavos: true, extratoDesde: true },
+  const pausadas = await tx.pluggyConnection.findMany({ where: { userId, ativa: false }, select: { itemId: true } });
+  const idsPausados = new Set(pausadas.map((c) => c.itemId));
+  const registro = await tx.pluggyMovimento.findMany({
+    where: {
+      userId, contaId: { in: candidatas.flatMap((c) => c.pluggyContaId ?? []) },
+      tipoConta: "BANK", faseBanco: { in: ["POSTED", "DIVERGENTE"] },
+    },
+    select: { contaId: true, data: true, ocorridoEm: true, centavos: true, faseBanco: true },
   });
-  const snapshotPorConta = new Map<string, typeof snapshots>();
-  for (const snapshot of snapshots) snapshotPorConta.set(snapshot.accountId, [...(snapshotPorConta.get(snapshot.accountId) ?? []), snapshot]);
-  const accounts = todasContas.filter((account) => {
-    const subtipo = snapshotPorConta.get(account.id)?.[0]?.subtipo?.toUpperCase();
-    return !subtipo || TIPOS_CORRENTE.has(subtipo);
-  });
+  const porConta = new Map<string, Movimento[]>();
+  for (const m of registro) {
+    const lista = porConta.get(m.contaId) ?? [];
+    lista.push(m);
+    porConta.set(m.contaId, lista);
+  }
 
-  const configuradosPorAmbiente = new Set((process.env.PLUGGY_ITEM_IDS ?? "").split(",").map((id) => id.trim().toLowerCase()).filter(Boolean));
-  const limitacoes: LimitacaoCaixa[] = [];
-  const contas: ContaDisponibilidade[] = [];
-  let atualizadoMaisAntigo: Date | null = null;
-  let total = 0;
-  let saldoCompleto = accounts.length > 0;
-  for (const account of accounts) {
-    const item = snapshotPorConta.get(account.id)?.[0]?.itemId;
-    const subtipo = snapshotPorConta.get(account.id)?.[0]?.subtipo?.toUpperCase();
-    const observadoEm = snapshotPorConta.get(account.id)?.[0]?.observadoEm;
-    const data = account.saldoPluggyAtualizadoEm;
-    const vinculo = conexoes.find((c) => c.itemId === item);
-    const desconectada = !!item && (vinculo ? !vinculo.ativa : !configuradosPorAmbiente.has(item));
-    const obsoleta = !data || Date.parse(hoje) - data.getTime() > msDia || !observadoEm || Date.parse(hoje) - observadoEm.getTime() > msDia;
-    const situacao: ContaDisponibilidade["situacao"] = desconectada ? "desconectada"
-      : !subtipo || !TIPOS_CORRENTE.has(subtipo) || account.saldoPluggyCentavos === null ? "indisponivel"
-        : obsoleta ? "desatualizada" : "disponivel";
-    contas.push({ id: account.id, nome: account.nome, saldoCentavos: situacao === "disponivel" ? account.saldoPluggyCentavos : null,
-      atualizadoEm: data?.toISOString() ?? null, situacao });
-    if (situacao !== "disponivel") saldoCompleto = false;
-    if (situacao === "desconectada") limitacoes.push("saldo_incompleto");
-    else if (situacao === "indisponivel") limitacoes.push("saldo_incompleto");
-    else if (situacao === "desatualizada") limitacoes.push("saldo_desatualizado");
-    if (situacao === "disponivel") {
-      total += account.saldoPluggyCentavos!;
-      if (!atualizadoMaisAntigo || data! < atualizadoMaisAntigo) atualizadoMaisAntigo = data!;
+  const evidencias: ContaComEvidencia[] = [];
+  const limitacoes = new Set<LimitacaoCaixa>();
+  const instanteMinimo = new Date(`${hoje}T00:00:00-03:00`).getTime() - 86_400_000;
+  for (const a of candidatas) {
+    const amostra = a.saldosHistoricos[0];
+    if (amostra?.subtipo && !TIPOS_CORRENTE.has(amostra.subtipo.toUpperCase())) continue;
+    const data = a.saldoPluggyAtualizadoEm;
+    const saldoCentavos = a.saldoPluggyCentavos;
+    let situacao: ContaDisponibilidade["situacao"] = "disponivel";
+    if (amostra?.itemId && idsPausados.has(amostra.itemId)) situacao = "desconectada";
+    else if (!data || saldoCentavos === null) situacao = "indisponivel";
+    else if (+data < instanteMinimo) situacao = "desatualizada";
+    if (!historico && situacao !== "disponivel") {
+      limitacoes.add(situacao === "desatualizada" ? "saldo_desatualizado" : "saldo_incompleto");
     }
-  }
-  if (!accounts.length) limitacoes.push("sem_contas_elegiveis");
-  if (saldoCompleto && accounts.some((a) => a.saldoPluggyAtualizadoEm?.getTime() !== accounts[0]?.saldoPluggyAtualizadoEm?.getTime())) {
-    limitacoes.push("sincronizacoes_diferentes");
-    saldoCompleto = false;
+    evidencias.push({
+      conta: { id: a.id, nome: a.nome, saldoCentavos, atualizadoEm: data?.toISOString() ?? null, situacao },
+      amostras: a.saldosHistoricos, movimentos: porConta.get(a.pluggyContaId ?? "") ?? [],
+    });
   }
 
-  let inicial: number | null = null;
-  let final: number | null = null;
-  if (mes < hoje.slice(0, 7)) {
-    const de = inicioMes(mes);
-    const ate = fimMes(mes);
-    let totalInicial = 0;
-    let totalFinal = 0;
-    let confiavel = accounts.length > 0;
-    for (const account of accounts) {
-      const candidatos = snapshotPorConta.get(account.id) ?? [];
-      const anchor = candidatos.find((s) => s.extratoDesde && isoData(s.extratoDesde) <= de && isoData(s.atualizadoEm) >= ate);
-      if (!anchor) { confiavel = false; continue; }
-      const movimentos = await tx.pluggyMovimento.findMany({
-        where: { userId, contaId: account.pluggyContaId!, ocorridoEm: { gt: new Date(`${de}T00:00:00.000Z`), lte: anchor.atualizadoEm } },
-        select: { externalId: true, centavos: true, ocorridoEm: true, faseBanco: true, motivo: true, tipoConta: true },
-      });
-      if (movimentos.some((m) => m.tipoConta !== "BANK" || m.faseBanco !== "POSTED" || m.centavos === null || !m.ocorridoEm || m.motivo === "transferencia_vinculada")) {
-        confiavel = false;
-        limitacoes.push("movimentos_em_revisao");
-        continue;
+  const saldoInicialHistoricoCentavos = mes <= atual ? consolidarHistorico(evidencias, instanteDaVirada(mes)) : null;
+  const saldoFinalHistoricoCentavos = historico ? consolidarHistorico(evidencias, instanteDaVirada(somarMeses(mes, 1))) : null;
+  if (historico && (saldoInicialHistoricoCentavos === null || saldoFinalHistoricoCentavos === null)) {
+    limitacoes.add("historico_insuficiente");
+  }
+
+  const contas = evidencias.map((e) => e.conta);
+  if (!historico && !contas.length) limitacoes.add("sem_contas_elegiveis");
+  let saldoCentavos: number | null = null;
+  let atualizadoEm: string | null = null;
+  if (!historico && contas.length && contas.every((c) => c.situacao === "disponivel" && c.atualizadoEm)) {
+    const maisRecente = contas.reduce((max, c) => c.atualizadoEm! > max ? c.atualizadoEm! : max, "");
+    const corte = new Date(maisRecente);
+    const datasDiferentes = contas.some((c) => c.atualizadoEm !== maisRecente);
+    if (datasDiferentes) limitacoes.add("sincronizacoes_diferentes");
+    let total = 0;
+    let coerente = true;
+    for (const { conta, amostras, movimentos } of evidencias) {
+      const referencia = new Date(conta.atualizadoEm!);
+      const amostra = amostras.find((a) => +a.atualizadoEm === +referencia);
+      const cobertura = amostra && temCobertura(amostra, referencia, corte);
+      const variacaoAteCorte = +referencia === +corte ? 0 : cobertura ? variacao(movimentos, referencia, corte) : null;
+      const posterior = movimentos.some((m) => m.ocorridoEm && m.ocorridoEm > corte);
+      const conflito = amostra && amostra.centavos !== conta.saldoCentavos;
+      if (variacaoAteCorte === null || posterior || conflito) {
+        coerente = false;
+        if (posterior || conflito) limitacoes.add("movimentos_em_revisao");
+      } else {
+        total += conta.saldoCentavos! + variacaoAteCorte;
       }
-      const deduzirAte = (corte: DataISO) => movimentos.filter((m) => isoData(m.ocorridoEm!) > corte).reduce((s, m) => s + m.centavos!, 0);
-      const diaAnterior = new Date(`${de}T00:00:00.000Z`);
-      diaAnterior.setUTCDate(diaAnterior.getUTCDate() - 1);
-      totalInicial += anchor.centavos - deduzirAte(isoData(diaAnterior));
-      totalFinal += anchor.centavos - deduzirAte(ate);
     }
-    if (confiavel) { inicial = totalInicial; final = totalFinal; }
-    else limitacoes.push("historico_insuficiente");
+    if (coerente) {
+      saldoCentavos = total;
+      atualizadoEm = maisRecente;
+    } else {
+      limitacoes.add("saldo_incompleto");
+    }
   }
   return {
-    disponibilidade: { saldoCentavos: saldoCompleto ? total : null,
-      atualizadoEm: saldoCompleto ? atualizadoMaisAntigo?.toISOString() ?? null : null, contas },
-    saldoInicialHistoricoCentavos: inicial, saldoFinalHistoricoCentavos: final,
-    limitacoes: deduplicar(limitacoes),
+    disponibilidade: { saldoCentavos, atualizadoEm, contas },
+    saldoInicialHistoricoCentavos, saldoFinalHistoricoCentavos, limitacoes: [...limitacoes],
   };
 }

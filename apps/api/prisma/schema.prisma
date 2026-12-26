@@ -276,6 +276,7 @@ model LiquidacaoOcorrencia {
   data              DateTime     @db.Date
   centavos          Int
   quitaRestante     Boolean      @default(false) @map("quita_restante")
+  criadoEm          DateTime     @default(now()) @map("criado_em")
   ocorrencia        Transaction  @relation("Ocorrencia", fields: [ocorrenciaId], references: [id], onDelete: Restrict)
   movimento         Transaction? @relation("MovimentoBancario", fields: [movimentoId], references: [id], onDelete: Restrict)
 

@@ -46,6 +46,7 @@ export interface Lancamento {
   valorCentavos: number;
   descricao: string;
   dataCompra: DataISO;
+  realizadoEm?: string | null;
   mesCompetencia: Mes;
   status: StatusTransacao;
   origem: Origem;
@@ -63,6 +64,8 @@ export interface Fatura {
 
 export interface FaturaDetalhe extends Fatura {
   itens: Lancamento[];
+  pagamentos: Lancamento[];
+  restanteCentavos?: number;
 }
 
 export interface Parcela {

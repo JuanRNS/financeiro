@@ -51,14 +51,14 @@ export function CaixaDoMes({ caixa }: { caixa: CaixaMes }) {
       </CardHeader>
       <CardContent className="grid min-w-0 gap-5">
         <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
-          {indicadores.map(([rotulo, valor]) => <Indicador key={rotulo} rotulo={rotulo} valor={valor} />)}
+          {indicadores.filter(([rotulo, valor]) => rotulo !== "Insuficiência" || valor !== null).map(([rotulo, valor]) => <Indicador key={rotulo} rotulo={rotulo} valor={valor} />)}
         </dl>
 
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm">
+        {caixa.periodo === "atual" && <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm">
           <span className="text-muted-foreground">Saldo bancário atual:</span>
           <ValorOuIndisponivel centavos={caixa.saldoBancarioAtualCentavos} />
           <DataAtualizacao valor={caixa.saldoBancarioAtualizadoEm} />
-        </div>
+        </div>}
 
         {caixa.contas.length > 0 && (
           <section aria-labelledby="caixa-contas-titulo" className="grid min-w-0 gap-2">

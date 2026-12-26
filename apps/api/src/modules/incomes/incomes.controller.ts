@@ -23,11 +23,16 @@ export class IncomesController {
     return paraLancamentoResposta(await this.receitas.confirmar(id));
   }
 
+  @Get(":id/liquidar")
+  opcoesLiquidacao(@Param("id") id: string) {
+    return this.receitas.opcoesLiquidacao(id);
+  }
+
   @Post(":id/liquidar")
   @HttpCode(HttpStatus.OK)
   async liquidar(@Param("id") id: string, @Body(new ZodPipe(z.object({
     data: z.iso.date(),
-    centavos: z.number().int().positive(),
+    centavos: z.number().int().positive().max(2_147_483_647),
     quitaRestante: z.boolean().default(false),
     movimentoId: z.string().min(1).optional(),
   }))) dados: { data: string; centavos: number; quitaRestante: boolean; movimentoId?: string }): Promise<LancamentoResposta> {

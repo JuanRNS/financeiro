@@ -96,7 +96,7 @@ test("executar dias depois recupera os dias perdidos", async () => {
   const fatura = await prisma.invoice.findUniqueOrThrow({ where: { accountId_mesReferencia: { accountId: inter, mesReferencia: "2026-11" } } });
   expect(fatura.status).toBe("fechada");
   expect(await statusDe(cenario.cartao)).toBe("confirmada");
-  expect(await statusDe(cenario.debito)).toBe("confirmada");
+  expect(await statusDe(cenario.debito)).toBe("prevista");
   const parcelas = await prisma.transaction.findMany({ where: { installmentPurchaseId: cenario.parcelamento }, orderBy: { parcelaNumero: "asc" } });
   expect(parcelas.map((p) => p.status)).toEqual(["confirmada", "prevista", "prevista"]);
 });
@@ -111,12 +111,12 @@ test("receita recorrente continua prevista depois do dia", async () => {
   ]);
 });
 
-test("gasto recorrente vira confirmado no dia e o mês seguinte é gerado", async () => {
+test("gasto recorrente continua pendente depois da data e o mês seguinte é gerado", async () => {
   const aluguel = await recorrencias.criar({ accountId: corrente, categoryId: mercado, descricao: "Aluguel", valorCentavos: 150000, diaDoMes: 20, inicio: "2026-10-01" });
   await job.executar("2026-11-01");
   const linhas = await prisma.transaction.findMany({ where: { recurrenceId: aluguel.id }, orderBy: { dataCompra: "asc" } });
   expect(linhas.map((l) => [l.mesCompetencia, l.status])).toEqual([
-    ["2026-10", "confirmada"],
+    ["2026-10", "prevista"],
     ["2026-11", "prevista"],
     ["2026-12", "prevista"],
   ]);
@@ -156,7 +156,7 @@ test("falha em uma recorrência é registrada e não impede as demais nem os out
     const resumo = await job.executar("2026-11-01");
     expect(resumo.previstasGeradas).toBe(1);
     expect(await prisma.transaction.count({ where: { recurrenceId: boa.id } })).toBe(3);
-    expect(await statusDe(debito.id)).toBe("confirmada");
+    expect(await statusDe(debito.id)).toBe("prevista");
     expect(erros).toHaveBeenCalledWith(expect.stringContaining(quebrada.id), expect.anything());
   } finally {
     erros.mockRestore();

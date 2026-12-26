@@ -1,38 +1,31 @@
-import { compararDatas, dataNoMes, mesDe, somarMeses } from "../dates";
-import type { DataISO, Ocorrencia } from "../types";
+import { dataNoMes, mesDe, somarMeses } from "../dates";
+import type { DataISO, Mes, Ocorrencia } from "../types";
 
-const numeroDoMes = (mes: string): number => Number(mes.slice(0, 4)) * 12 + Number(mes.slice(5, 7));
+const numeroDoMes = (mes: Mes): number => Number(mes.slice(0, 4)) * 12 + Number(mes.slice(5, 7));
 
-/** Ocorrências do mês de `hoje` e do seguinte dentro da vigência [inicio, fim]. */
-export function ocorrenciasDevidas(
-  r: { diaDoMes: number; inicio: DataISO; fim?: DataISO | null; intervaloMeses?: number },
-  hoje: DataISO,
-): Ocorrencia[] {
-  const mesAtual = mesDe(hoje);
-  const mesInicial = numeroDoMes(mesDe(r.inicio));
-  const intervalo = r.intervaloMeses ?? 1;
-  return [mesAtual, somarMeses(mesAtual, 1)]
-    .filter((mes) => (numeroDoMes(mes) - mesInicial) % intervalo === 0)
-    .map((mes) => ({ data: dataNoMes(mes, r.diaDoMes), mesCompetencia: mes }))
-    .filter(
-      (o) => compararDatas(o.data, r.inicio) >= 0 && (!r.fim || compararDatas(o.data, r.fim) <= 0),
-    );
+type Calendario = { diaDoMes: number; inicio: DataISO; fim?: DataISO | null; intervaloMeses?: number };
+
+/** Ocorrências do mês de hoje e do seguinte, dentro da vigência da série. */
+export function ocorrenciasDevidas(recorrencia: Calendario, hoje: DataISO): Ocorrencia[] {
+  const atual = mesDe(hoje);
+  return ocorrenciasNoPeriodo(recorrencia, atual, somarMeses(atual, 1));
 }
 
-/** Ocorrências de um período, respeitando início, fim e intervalo da recorrência. */
-export function ocorrenciasNoPeriodo(
-  r: { diaDoMes: number; inicio: DataISO; fim?: DataISO | null; intervaloMeses?: number },
-  de: Mes,
-  ate: Mes,
-): Ocorrencia[] {
-  const mesInicial = numeroDoMes(mesDe(r.inicio));
-  const intervalo = r.intervaloMeses ?? 1;
+/** Lista as datas de uma série no período, respeitando sua frequência e vigência. */
+export function ocorrenciasNoPeriodo(recorrencia: Calendario, de: Mes, ate: Mes): Ocorrencia[] {
+  const inicio = mesDe(recorrencia.inicio);
+  const base = numeroDoMes(inicio);
+  const intervalo = recorrencia.intervaloMeses ?? 1;
+  const primeiro = Math.max(base, numeroDoMes(de));
+  const ultimo = Math.min(numeroDoMes(ate), recorrencia.fim ? numeroDoMes(mesDe(recorrencia.fim)) : Infinity);
   const resultado: Ocorrencia[] = [];
-  for (let mes = de; numeroDoMes(mes) <= numeroDoMes(ate); mes = somarMeses(mes, 1)) {
-    if ((numeroDoMes(mes) - mesInicial) % intervalo !== 0) continue;
-    const data = dataNoMes(mes, r.diaDoMes);
-    if (compararDatas(data, r.inicio) < 0 || (r.fim && compararDatas(data, r.fim) > 0)) continue;
-    resultado.push({ data, mesCompetencia: mes });
+  const primeiraOcorrencia = base + Math.ceil((primeiro - base) / intervalo) * intervalo;
+  for (let n = primeiraOcorrencia; n <= ultimo; n += intervalo) {
+    const mes = somarMeses(inicio, n - base);
+    const data = dataNoMes(mes, recorrencia.diaDoMes);
+    if (data >= recorrencia.inicio && (!recorrencia.fim || data <= recorrencia.fim)) {
+      resultado.push({ data, mesCompetencia: mes });
+    }
   }
   return resultado;
 }

@@ -1,43 +1,101 @@
 "use client";
 
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { formatarCentavos, hojeSP } from "@financeiro/shared";
 import { CheckIcon } from "lucide-react";
-import { CampoTexto } from "@/components/campos";
+import { useState } from "react";
+import { CampoSelecao, CampoTexto } from "@/components/campos";
 import { DialogoFormulario } from "@/components/dialogo-formulario";
+import { usePrivacidade } from "@/components/preferencias/preferencias";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useAcao } from "@/lib/consultas";
+import { centavosParaTexto, formatarData, lerValor } from "@/lib/formatos";
 
-export interface LiquidarOcorrenciaProps {
+interface OpcoesLiquidacao {
+  restanteCentavos: number;
+  movimentos: { id: string; descricao: string; dataCompra: string; valorCentavos: number }[];
+}
+
+interface Props {
   id: string;
   tipo: "receita" | "gasto";
-  valorCentavos: number;
   rotulo?: string;
 }
 
-/** Formulário compartilhável para liquidar uma ocorrência prevista, total ou parcialmente. */
-export function LiquidarOcorrencia({ id, tipo, valorCentavos, rotulo }: LiquidarOcorrenciaProps) {
+export function LiquidarOcorrencia({ id, tipo, rotulo }: Props) {
   const [aberto, setAberto] = useState(false);
-  const [data, setData] = useState(() => new Date().toISOString().slice(0, 10));
-  const [valor, setValor] = useState((valorCentavos / 100).toFixed(2).replace(".", ","));
+  const [data, setData] = useState(hojeSP);
+  const [valor, setValor] = useState("");
+  const [erroValor, setErroValor] = useState<string>();
   const [quitaRestante, setQuitaRestante] = useState(false);
   const [movimentoId, setMovimentoId] = useState("");
-  const acao = useAcao(() => api.criar(`incomes/${id}/liquidar`, {
-    data,
-    centavos: Math.round(Number(valor.replaceAll(".", "").replace(",", ".")) * 100),
-    quitaRestante,
-    ...(movimentoId.trim() && { movimentoId: movimentoId.trim() }),
-  }), () => setAberto(false));
+  const privado = usePrivacidade();
+  const caminho = `incomes/${id}/liquidar`;
+  const opcoes = useQuery({
+    queryKey: ["liquidacao", id],
+    queryFn: () => api.obter<OpcoesLiquidacao>(caminho),
+    enabled: aberto,
+  });
+  const restante = opcoes.data?.restanteCentavos;
+  const movimento = opcoes.data?.movimentos.find((m) => m.id === movimentoId);
+  const acao = useAcao((corpo: unknown) => api.criar(caminho, corpo), () => setAberto(false));
 
-  return <>
-    <Button variant="outline" size="sm" onClick={() => setAberto(true)}><CheckIcon aria-hidden="true" />{rotulo ?? (tipo === "receita" ? "Liquidar" : "Registrar pagamento")}</Button>
-    <DialogoFormulario titulo={tipo === "receita" ? "Registrar recebimento" : "Registrar pagamento"}
-      descricao="Registre uma liquidação total ou parcial. O valor e a data previstos permanecem preservados."
-      aberto={aberto} aoMudar={setAberto} aoEnviar={() => acao.mutate(undefined)} enviando={acao.isPending} erro={acao.error} rotuloEnviar="Registrar liquidação">
-      <CampoTexto id={`liquidacao-data-${id}`} rotulo="Data da liquidação" type="date" required value={data} onChange={(e) => setData(e.target.value)} />
-      <CampoTexto id={`liquidacao-valor-${id}`} rotulo="Valor recebido/pago (R$)" inputMode="decimal" required value={valor} onChange={(e) => setValor(e.target.value)} />
-      <label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={quitaRestante} onChange={(e) => setQuitaRestante(e.target.checked)} />Este valor quita o restante, mesmo que seja diferente do saldo previsto.</label>
-      <CampoTexto id={`liquidacao-movimento-${id}`} rotulo="ID do movimento Pluggy (opcional)" value={movimentoId} onChange={(e) => setMovimentoId(e.target.value)} />
-    </DialogoFormulario>
-  </>;
+  function abrir() {
+    setData(hojeSP());
+    setValor("");
+    setErroValor(undefined);
+    setQuitaRestante(false);
+    setMovimentoId("");
+    acao.reset();
+    setAberto(true);
+  }
+
+  function enviar() {
+    const leitura = lerValor(valor || (restante !== undefined ? centavosParaTexto(restante) : ""));
+    if (!movimento && !leitura.ok) {
+      setErroValor(leitura.erro);
+      return;
+    }
+    acao.mutate(movimento
+      ? { data: movimento.dataCompra, centavos: movimento.valorCentavos, quitaRestante, movimentoId }
+      : { data, centavos: leitura.ok ? leitura.centavos : 0, quitaRestante });
+  }
+
+  const opcoesMovimento = (opcoes.data?.movimentos ?? []).map((m) => ({
+    valor: m.id,
+    rotulo: [formatarData(m.dataCompra), m.descricao, privado ? undefined : formatarCentavos(m.valorCentavos)]
+      .filter(Boolean).join(" · "),
+  }));
+
+  return (
+    <>
+      <Button variant="outline" size="sm" onClick={abrir}>
+        <CheckIcon aria-hidden="true" />{rotulo ?? (tipo === "receita" ? "Registrar recebimento" : "Registrar pagamento")}
+      </Button>
+      <DialogoFormulario
+        titulo={tipo === "receita" ? "Registrar recebimento" : "Registrar pagamento"}
+        descricao="Vincule um movimento do extrato ou informe os dados da liquidação. A previsão mantém a data original."
+        aberto={aberto} aoMudar={setAberto} aoEnviar={enviar} enviando={acao.isPending}
+        erro={acao.error ?? opcoes.error} rotuloEnviar="Registrar liquidação"
+      >
+        {opcoesMovimento.length > 0 && (
+          <CampoSelecao id={`liquidacao-movimento-${id}`} rotulo="Movimento no extrato"
+            value={movimentoId} onChange={(e) => setMovimentoId(e.target.value)}
+            vazio="Informar manualmente" opcoes={opcoesMovimento} />
+        )}
+        <CampoTexto id={`liquidacao-data-${id}`} rotulo="Data da liquidação" type="date" max={hojeSP()}
+          value={movimento?.dataCompra ?? data} onChange={(e) => setData(e.target.value)} disabled={!!movimento} />
+        <CampoTexto id={`liquidacao-valor-${id}`} rotulo="Valor pago ou recebido em reais" inputMode="decimal"
+          value={movimento ? privado ? "" : centavosParaTexto(movimento.valorCentavos) : valor}
+          disabled={!!movimento}
+          placeholder={!privado && restante !== undefined ? centavosParaTexto(restante) : undefined}
+          onChange={(e) => { setValor(e.target.value); setErroValor(undefined); }} erro={erroValor} />
+        <label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" checked={quitaRestante} onChange={(e) => setQuitaRestante(e.target.checked)} />
+          Este valor quita o restante, mesmo que seja diferente do previsto.
+        </label>
+      </DialogoFormulario>
+    </>
+  );
 }

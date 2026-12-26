@@ -338,7 +338,7 @@ test("/resumo usa os valores do painel do mês atual", async () => {
   const resposta = await bot.processarComando(CHAT_A, "resumo");
   expect(resposta.texto).toContain("10/2026");
   expect(resposta.texto).toContain("Gastos confirmados: R$ 120,00");
-  expect(resposta.texto).toContain("Saldo projetado: -R$ 120,00");
+  expect(resposta.texto).toContain("Saldo projetado: indisponível");
 });
 
 test("/fatura lista a fatura aberta do ciclo com total e vencimento", async () => {

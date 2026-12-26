@@ -24,6 +24,7 @@ CREATE TABLE "liquidacoes_ocorrencia" (
     "data" DATE NOT NULL,
     "centavos" INTEGER NOT NULL,
     "quita_restante" BOOLEAN NOT NULL DEFAULT false,
+    "criado_em" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "liquidacoes_ocorrencia_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "liquidacoes_ocorrencia_centavos_check" CHECK ("centavos" > 0),
     CONSTRAINT "liquidacoes_ocorrencia_ocorrencia_id_fkey" FOREIGN KEY ("ocorrencia_id")

@@ -1,7 +1,43 @@
 import type { StatusFatura } from "../enums";
 import type { DataISO, Mes } from "../types";
 
-/** Painel do mês: totais por competência, sem cancelados e sem transferências. */
+export interface ContaDisponibilidade {
+  id: string;
+  nome: string;
+  saldoCentavos: number | null;
+  atualizadoEm: string | null;
+  situacao: "disponivel" | "desatualizada" | "indisponivel" | "desconectada";
+}
+
+export type LimitacaoCaixa =
+  | "sem_contas_elegiveis"
+  | "saldo_incompleto"
+  | "saldo_desatualizado"
+  | "sincronizacoes_diferentes"
+  | "historico_insuficiente"
+  | "confirmacoes_sem_evidencia"
+  | "movimentos_em_revisao";
+
+export interface CaixaMes {
+  periodo: "historico" | "atual" | "futuro";
+  saldoInicialCentavos: number | null;
+  saldoBancarioAtualCentavos: number | null;
+  /** Carimbo mais antigo entre os saldos incluídos; as datas individuais ficam em contas. */
+  saldoBancarioAtualizadoEm: string | null;
+  receitasRecebidasCentavos: number;
+  receitasPendentesCentavos: number;
+  despesasPagasCentavos: number;
+  despesasPendentesCentavos: number;
+  despesasVencidasCentavos: number;
+  resultadoRealizadoCentavos: number;
+  saldoFinalCentavos: number | null;
+  saldoTransportadoCentavos: number | null;
+  insuficienciaCentavos: number | null;
+  contas: ContaDisponibilidade[];
+  limitacoes: LimitacaoCaixa[];
+}
+
+/** Painel do mês com totais por competência e projeção de caixa. */
 export interface PainelMes {
   mes: Mes;
   receitas: { previstasCentavos: number; recebidasCentavos: number };
@@ -19,6 +55,7 @@ export interface PainelMes {
     status: StatusFatura;
   }[];
   gastosPorCategoria: { categoria: string; cor: string; totalCentavos: number }[];
-  /** Receitas (previstas + recebidas) menos gastos (previstos + confirmados). */
-  saldoProjetadoCentavos: number;
+  caixa: CaixaMes;
+  /** Saldo final projetado. Para meses encerrados, o saldo final histórico quando conhecido. */
+  saldoProjetadoCentavos: number | null;
 }

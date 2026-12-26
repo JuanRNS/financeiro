@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from "@nestjs/common";
 import { z } from "zod";
 import { ZodPipe } from "../../common/zod.pipe";
 import { paraLancamentoResposta } from "../transactions/respostas";
@@ -21,5 +21,16 @@ export class IncomesController {
   @HttpCode(HttpStatus.OK)
   async confirmar(@Param("id") id: string): Promise<LancamentoResposta> {
     return paraLancamentoResposta(await this.receitas.confirmar(id));
+  }
+
+  @Post(":id/liquidar")
+  @HttpCode(HttpStatus.OK)
+  async liquidar(@Param("id") id: string, @Body(new ZodPipe(z.object({
+    data: z.iso.date(),
+    centavos: z.number().int().positive(),
+    quitaRestante: z.boolean().default(false),
+    movimentoId: z.string().min(1).optional(),
+  }))) dados: { data: string; centavos: number; quitaRestante: boolean; movimentoId?: string }): Promise<LancamentoResposta> {
+    return paraLancamentoResposta(await this.receitas.liquidar(id, dados.data, dados.centavos, dados.quitaRestante, dados.movimentoId));
   }
 }

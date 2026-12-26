@@ -70,3 +70,22 @@ test("confirmar marca o recebimento; repetir ou confirmar gasto responde 409", a
   expect(await receitas.confirmar(gasto).catch((e: unknown) => e)).toBeInstanceOf(ConflictException);
   expect(await receitas.confirmar("nao-existe").catch((e: unknown) => e)).toBeInstanceOf(NotFoundException);
 });
+
+test("liquida parcialmente em várias vezes, preserva a previsão e confirma no total", async () => {
+  const id = await lancar("gasto", "2026-10-05");
+  const primeira = await receitas.liquidar(id, "2026-10-08", 120000, false);
+  expect(primeira).toMatchObject({ status: "prevista", valorCentavos: 500000, dataCompra: new Date("2026-10-05") });
+  expect(await prisma.liquidacaoOcorrencia.count({ where: { ocorrenciaId: id } })).toBe(1);
+  const final = await receitas.liquidar(id, "2026-10-12", 380000, false);
+  expect(final).toMatchObject({ status: "confirmada", valorCentavos: 500000, dataCompra: new Date("2026-10-05"), realizadoEm: new Date("2026-10-12") });
+  expect(await receitas.liquidar(id, "2026-10-13", 1, false).catch((e: unknown) => e)).toBeInstanceOf(ConflictException);
+});
+
+test("quita restante registra valor divergente e impede excesso sem a opção", async () => {
+  const id = await lancar("receita", "2026-10-05");
+  await receitas.liquidar(id, "2026-10-08", 100000, false);
+  expect(await receitas.liquidar(id, "2026-10-12", 300000, false).catch((e: unknown) => e)).toBeInstanceOf(ConflictException);
+  const final = await receitas.liquidar(id, "2026-10-12", 250000, true);
+  expect(final).toMatchObject({ status: "confirmada", valorCentavos: 500000, dataCompra: new Date("2026-10-05") });
+  expect((await prisma.liquidacaoOcorrencia.findMany({ where: { ocorrenciaId: id }, orderBy: { data: "asc" } })).at(-1)).toMatchObject({ centavos: 250000, quitaRestante: true });
+});

@@ -7,6 +7,7 @@ import { classificarMovimentos } from "./classificar-movimentos";
 import type { Movimento } from "./classificar-movimentos";
 import { conciliarPagamentosDeFatura } from "./pagamento-fatura-conciliacao";
 import { identificarInstituicao, itensConfigurados } from "./itens-configurados";
+import { pagamentosNosCiclos } from "./pagamentos-fatura-pluggy";
 import { clientePluggyConfigurado, PluggyErro } from "./pluggy.client";
 import type { PluggyConta, PluggyFatura } from "./pluggy.tipos";
 
@@ -50,7 +51,8 @@ export class PreviaSincronizacaoService {
           if (contasConsultadas.has(conta.id) || conta.currencyCode !== "BRL" || !["BANK", "CREDIT"].includes(conta.type)) continue;
           try {
             const registros = await cliente.transacoes(conta.id, inicio);
-            const faturas = incluirFaturas && conta.type === "CREDIT" ? await cliente.faturas(conta.id) : [];
+            const faturas = incluirFaturas && conta.type === "CREDIT"
+              ? pagamentosNosCiclos(await cliente.faturas(conta.id), hoje) : [];
             contasConsultadas.add(conta.id);
             origemPorConta.set(conta.id, { conta, itemId, instituicao: instituicao ?? "Meu Pluggy", faturas });
             movimentos.push(...registros.map((transacao) => ({ conta, transacao })));

@@ -10,7 +10,7 @@ export type FaturaResposta = Omit<Invoice, "dataFechamento" | "dataVencimento"> 
   totalCentavos: number;
 };
 
-export type FaturaDetalhe = FaturaResposta & { itens: LancamentoResposta[] };
+export type FaturaDetalhe = FaturaResposta & { itens: LancamentoResposta[]; pagamentos: LancamentoResposta[]; restanteCentavos: number };
 
 export function paraLancamentoResposta(lancamento: Transaction): LancamentoResposta {
   return { ...lancamento, dataCompra: paraDataISO(lancamento.dataCompra) };

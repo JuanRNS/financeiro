@@ -44,6 +44,8 @@ test("reconstitui movimentos confirmados sem repetir transferências e preserva 
         { ...credito, id: "pix-debito", ...propria, type: "DEBIT", amount: -11.57 },
         { ...credito, id: "pix-ambiguo", operationType: entradaClassificada ? "FOLHA_PAGAMENTO" : "PIX" },
         { ...credito, id: "nao-confirmado", status: "PENDING" },
+        { ...credito, id: "antes-do-recorte", date: "2026-09-30", operationType: "FOLHA_PAGAMENTO" },
+        { ...credito, id: "depois-do-recorte", date: "2026-10-19", operationType: "FOLHA_PAGAMENTO" },
       ] : [{ ...credito, id: "pix-credito", ...propria }];
       return Response.json({ results, next: null });
     }
@@ -62,6 +64,8 @@ test("reconstitui movimentos confirmados sem repetir transferências e preserva 
     ]);
     expect(await banco.pluggyMovimento.count()).toBe(4);
     expect((await servico.pendentes(1)).itens).toMatchObject([{ externalId: "pix-ambiguo", motivo: "natureza_nao_confirmada" }]);
+
+    expect(await banco.pluggyMovimento.count({ where: { externalId: { in: ["antes-do-recorte", "depois-do-recorte"] } } })).toBe(0);
 
     // Uma contraparte já conciliada continua fechada mesmo se a próxima coleta a classificar isoladamente.
     await banco.pluggyMovimento.update({

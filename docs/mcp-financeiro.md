@@ -4,7 +4,7 @@ O container `mcp` é independente da interface web e não acessa o PostgreSQL. E
 
 ## Ferramentas
 
-- `consultar_resumo_mensal`: receitas, gastos e saldo projetado por competência.
+- `consultar_resumo_mensal`: receitas e gastos por competência, com caixa realizado e projeção contínua. `saldoProjetadoCentavos` recebe o saldo final de caixa e pode ser nulo se faltar referência confiável.
 - `consultar_saldos`: saldos locais confirmados, limites contratados de cartões.
 - `consultar_faturas`: sem mês, faturas a pagar; com mês, faturas da competência.
 - `detalhar_fatura`: itens de uma fatura interna pelo id devolvido na listagem.

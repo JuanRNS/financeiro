@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ValorLancamento } from "@/components/valor";
+import { LiquidarOcorrencia } from "@/features/receitas/liquidar-ocorrencia";
 import { api } from "@/lib/api";
 import { nomeDe, useAcao } from "@/lib/consultas";
 import { formatarData } from "@/lib/formatos";
@@ -156,7 +157,14 @@ export function TabelaLancamentos({ lancamentos, contas, categorias, faturas, ao
                   <ValorLancamento centavos={lancamento.valorCentavos} tipo={lancamento.tipo} className={cn(cancelado && "line-through opacity-70")} />
                 </TableCell>
                 <TableCell data-label="Ações" className="text-right">
-                  <Acoes lancamento={lancamento} fatura={faturas.find((f) => f.id === lancamento.invoiceId)} aoEditar={aoEditar} />
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {lancamento.tipo !== "transferencia" && !lancamento.invoiceId && lancamento.origem !== "pluggy" &&
+                      (lancamento.status === "prevista" || (lancamento.status === "confirmada" && lancamento.realizadoEm === null)) && (
+                      <LiquidarOcorrencia id={lancamento.id} tipo={lancamento.tipo}
+                        {...(lancamento.status === "confirmada" && { rotulo: "Revisar liquidação" })} />
+                    )}
+                    <Acoes lancamento={lancamento} fatura={faturas.find((f) => f.id === lancamento.invoiceId)} aoEditar={aoEditar} />
+                  </div>
                 </TableCell>
               </TableRow>
             );

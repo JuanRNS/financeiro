@@ -1,3 +1,4 @@
+import { centavosPluggy } from "./centavos-pluggy";
 import { z } from "zod";
 import type { SituacaoFaturaPluggy } from "@financeiro/shared";
 import type { PluggyFatura } from "./pluggy.tipos";
@@ -32,7 +33,7 @@ export function valorPagoDaFatura(
   for (const pagamento of fatura.payments) {
     const { id, amount, currencyCode, valueType } = pagamento;
     const data = dataISO.safeParse(pagamento.paymentDate?.slice(0, 10)).data;
-    const centavos = amount == null ? 0 : Math.round(amount * 100);
+    const centavos = amount == null ? 0 : centavosPluggy(amount);
     if (!id || compartilhados.has(id) || !data || data < fechamento || data > hoje ||
         currencyCode !== "BRL" || !TIPOS_PAGAMENTO.includes(valueType ?? "") ||
         centavos <= 0 || centavos > 2_147_483_647) continue;

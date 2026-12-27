@@ -17,6 +17,7 @@ import { chaves, nomeDe, useContas } from "@/lib/consultas";
 import { formatarData, nomeDoMes } from "@/lib/formatos";
 import type { Lancamento } from "@/lib/tipos";
 import { Compromissos } from "./compromissos";
+import { CaixaDoMes } from "./caixa-do-mes";
 import { FaturasAbertas } from "./faturas-abertas";
 import { GastosPorCategoria } from "./gastos-por-categoria";
 import { FluxoDoMes } from "./fluxo-do-mes";
@@ -105,6 +106,7 @@ function VisaoDoMes({ painel, abaCompromissos, mudarAbaCompromissos }: {
   return (
     <section aria-label={`Visão financeira de ${nomeDoMes(painel.mes)}`} className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2">
       <Totais painel={painel} />
+      <CaixaDoMes caixa={painel.caixa} />
       <FaturasAbertas faturas={painel.faturasAbertas} />
       <UltimosLancamentos mes={painel.mes} />
       <GastosPorCategoria itens={painel.gastosPorCategoria} />

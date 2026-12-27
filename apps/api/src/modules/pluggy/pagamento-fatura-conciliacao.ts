@@ -1,3 +1,4 @@
+import { centavosPluggy } from "./centavos-pluggy";
 import type { DataISO } from "@financeiro/shared";
 import type { Lancamento, MovimentoClassificado } from "./classificar-movimentos";
 import type { PluggyConta, PluggyFatura } from "./pluggy.tipos";
@@ -97,7 +98,7 @@ export function conciliarPagamentosDeFatura(registros: MovimentoClassificado[], 
       if (r.tipo === "gasto" && r.contaId === credito.contaId && r.fatura) comprasPorFatura.set(r.fatura, (comprasPorFatura.get(r.fatura) ?? 0) + r.centavos);
     }
     return (origem.get(credito.contaId)?.faturas ?? []).filter((fatura) => !!fatura.id &&
-      ((fatura.totalAmountCurrencyCode === "BRL" && fatura.totalAmount != null && Math.round(fatura.totalAmount * 100) === d.centavos) ||
+      ((fatura.totalAmountCurrencyCode === "BRL" && fatura.totalAmount != null && centavosPluggy(fatura.totalAmount) === d.centavos) ||
         (cicloDentroDaJanela(fatura, inicio) && comprasPorFatura.get(fatura.id ?? "") === d.centavos)));
   };
   const parear = (debito: Debito, credito: Credito, fatura?: string) => {

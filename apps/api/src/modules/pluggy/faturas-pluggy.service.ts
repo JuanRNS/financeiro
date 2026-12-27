@@ -1,3 +1,4 @@
+import { centavosPluggy } from "./centavos-pluggy";
 import { Injectable, Logger } from "@nestjs/common";
 import type { ConsultaFaturasPluggy, FaturasPluggy } from "@financeiro/shared";
 import { z } from "zod";
@@ -20,7 +21,7 @@ function normalizarFatura(fatura: PluggyFatura, hoje: string, idsCompartilhados:
   // Quando não há data de fechamento, só usa o registro do banco a partir do vencimento.
   if ((fechamento ?? vencimento) > hoje || (fechamento && fechamento > vencimento)) return null;
 
-  const totalCentavos = Math.round(fatura.totalAmount * 100);
+  const totalCentavos = centavosPluggy(fatura.totalAmount);
   if (totalCentavos < -2_147_483_648 || totalCentavos > 2_147_483_647) return null;
   const pagoCentavos = valorPagoDaFatura(fatura, hoje, idsCompartilhados);
   return { pluggyId: id, vencimento: paraDate(vencimento), fechamento: fechamento ? paraDate(fechamento) : null, totalCentavos,

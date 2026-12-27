@@ -37,8 +37,8 @@ export class McpLeituraController {
       const dados = await (async () => {
         switch (nome) {
           case "consultar_resumo_mensal": {
-            const { receitas, gastos, parcelasDoMesCentavos, recorrenciasDoMesCentavos, saldoProjetadoCentavos } = await this.painel.painel(mes);
-            return { mesCompetencia: mes, receitas, gastos, parcelasDoMesCentavos, recorrenciasDoMesCentavos, saldoProjetadoCentavos };
+            const { receitas, gastos, parcelasDoMesCentavos, recorrenciasDoMesCentavos, saldoProjetadoCentavos, caixa } = await this.painel.painel(mes);
+            return { mesCompetencia: mes, receitas, gastos, parcelasDoMesCentavos, recorrenciasDoMesCentavos, saldoProjetadoCentavos, caixa };
           }
           case "consultar_gastos_por_categoria": {
             const p = await this.painel.painel(mes);

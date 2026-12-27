@@ -135,11 +135,14 @@ export class SincronizacaoMovimentosService {
         }
       }
 
-      // Conserva evidência de extrato inclusive para IDs já resolvidos em uma coleta anterior.
+      // Preenche datas de movimentos resolvidos sem reintroduzir linhas fora da janela.
       const registros = new Map(estagios);
+      const hoje = this.relogio.hoje();
       for (const [id, { transacao, conta }] of raw) {
-        if (conta.type === "BANK" && transacao.status === "POSTED" && !registros.has(id)) {
-          registros.set(id, "revisao_extrato");
+        const data = dataISO.safeParse(transacao.date.slice(0, 10)).data;
+        if (conta.type === "BANK" && transacao.status === "POSTED" && resolvidos.has(id) &&
+            data && inicio <= data && data <= hoje && !registros.has(id)) {
+          registros.set(id, "lancamento_preexistente");
         }
       }
       let pendentes = 0;
@@ -172,7 +175,7 @@ export class SincronizacaoMovimentosService {
           where: { userId_externalId: { userId, externalId: id } },
           data: {
             motivo: motivoFinal, ocorridoEm: atual.ocorridoEm ?? registro.ocorridoEm, tipoConta: registro.tipoConta,
-            faseBanco: alterado ? "DIVERGENTE" : registro.faseBanco,
+            faseBanco: alterado || motivoFinal === "sinal_inconsistente" ? "DIVERGENTE" : registro.faseBanco,
           },
         });
         if (estagios.has(id) && !MOTIVOS_RESOLVIDOS.includes(motivoFinal) && motivoFinal !== MOTIVO_EVIDENCIA) pendentes++;

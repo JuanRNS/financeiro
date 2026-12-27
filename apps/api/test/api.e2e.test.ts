@@ -382,7 +382,7 @@ test("consulta faturas fechadas da Pluggy sem duplicar lançamentos locais", asy
     const lista = await request(servidor).get("/api/pluggy/faturas").set("x-api-key", CHAVE).set("Cookie", cookieAutenticado);
     expect(lista.body.cartoes).toContainEqual({
       id: cartao, nome: "Nubank", consultadoEm: expect.any(String),
-      faturas: [{ id: "fechada", fechamento: "2026-10-10", vencimento: "2026-10-20", totalCentavos: 25150, situacaoPagamento: "paga" }],
+      faturas: [{ id: "fechada", fechamento: "2026-10-10", vencimento: "2026-10-20", totalCentavos: 25150, situacaoPagamento: "paga", fontePagamento: "fatura_pluggy" }],
     });
     expect(lista.body.cartoes).toContainEqual({ id: outroCartao.id, nome: "Outro cartão", consultadoEm: null, faturas: [] });
     expect(await prisma.invoice.count()).toBe(0);

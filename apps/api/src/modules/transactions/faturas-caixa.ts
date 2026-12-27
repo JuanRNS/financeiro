@@ -1,4 +1,4 @@
-import { somarMeses } from "@financeiro/shared";
+import { mesDe, somarMeses } from "@financeiro/shared";
 import type { DataISO, Mes } from "@financeiro/shared";
 import type { Prisma } from "../../generated/prisma/client";
 import { paraDataISO, paraDate } from "./datas";
@@ -120,6 +120,9 @@ export async function carregarFaturasCaixa(tx: Prisma.TransactionClient, userId:
       let restante = Math.max(0, total - pago);
       if (local && mesmoCiclo) restantePorFatura.set(local.id, restante);
 
+      // Faturas de meses encerrados continuam na consulta do próprio ciclo e na lista de faturas.
+      // O caixa atual e futuro só projeta faturas com vencimento a partir do mês atual.
+      if (mesDe(data) < mesDe(hoje)) continue;
       for (const programado of mesmoCiclo ? agendados : []) {
         const centavos = Math.min(restante, programado.valorCentavos);
         const prevista = paraDataISO(programado.dataCompra);

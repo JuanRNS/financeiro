@@ -9,7 +9,8 @@ import { paraDataISO, paraDate } from "../transactions/datas";
 import { itensDesativados } from "./itens-configurados";
 import { PluggyClient, PluggyErro } from "./pluggy.client";
 import type { PluggyFatura } from "./pluggy.tipos";
-import { pagamentosCompartilhados, situacaoPagamento, valorPagoDaFatura } from "./pagamentos-fatura-pluggy";
+import { MOTIVO_CONCILIACAO_TRIPLA } from "./pagamento-fatura-conciliacao";
+import { pagamentosCompartilhados, pagamentosNosCiclos, situacaoPagamento, valorPagoDaFatura } from "./pagamentos-fatura-pluggy";
 
 const dataISO = z.iso.date();
 
@@ -41,7 +42,14 @@ export class FaturasPluggyService {
       where: { pluggyId: { not: null }, account: { userId, ativo: true, oculta: false } },
       select: {
         accountId: true,
-        account: { select: { nome: true } },
+        account: { select: {
+          nome: true,
+          invoices: {
+            where: { status: "paga", conciliacaoMotivo: MOTIVO_CONCILIACAO_TRIPLA,
+              conciliacaoDebitoId: { not: null }, conciliacaoCreditoId: { not: null } },
+            select: { dataVencimento: true, dataFechamento: true },
+          },
+        } },
         pluggyFaturasConsultadasEm: true,
         pluggyBills: { orderBy: { vencimento: "desc" } },
       },
@@ -52,12 +60,21 @@ export class FaturasPluggyService {
       id: cartao.accountId,
       nome: cartao.account.nome,
       consultadoEm: cartao.pluggyFaturasConsultadasEm?.toISOString() ?? null,
-      faturas: cartao.pluggyBills.map((fatura) => ({
-        id: fatura.pluggyId, vencimento: paraDataISO(fatura.vencimento),
-        fechamento: fatura.fechamento ? paraDataISO(fatura.fechamento) : null,
-        totalCentavos: fatura.totalCentavos,
-        situacaoPagamento: situacaoPagamento(fatura.totalCentavos, fatura.pagoCentavos),
-      })),
+      faturas: cartao.pluggyBills.map((fatura) => {
+        const situacao = situacaoPagamento(fatura.totalCentavos, fatura.pagoCentavos);
+        const conciliada = situacao !== "paga" && fatura.totalCentavos > 0 && fatura.fechamento &&
+          cartao.pluggyBills.filter((b) => +b.vencimento === +fatura.vencimento).length === 1 &&
+          cartao.account.invoices.some((i) =>
+            +i.dataVencimento === +fatura.vencimento && +i.dataFechamento === +fatura.fechamento!);
+        return {
+          id: fatura.pluggyId, vencimento: paraDataISO(fatura.vencimento),
+          fechamento: fatura.fechamento ? paraDataISO(fatura.fechamento) : null,
+          totalCentavos: fatura.totalCentavos,
+          situacaoPagamento: conciliada ? "paga" : situacao,
+          ...(conciliada ? { fontePagamento: "conciliacao_pluggy" as const }
+            : situacao !== "sem_confirmacao" ? { fontePagamento: "fatura_pluggy" as const } : {}),
+        };
+      }),
     })) };
   }
 
@@ -85,7 +102,7 @@ export class FaturasPluggyService {
       if (!pluggyId) continue;
       try {
         if (desativados.size && desativados.has(await pluggy.itemDaConta(pluggyId))) continue;
-        const retornadas = await pluggy.faturas(pluggyId);
+        const retornadas = pagamentosNosCiclos(await pluggy.faturas(pluggyId), hoje);
         const compartilhados = pagamentosCompartilhados(retornadas);
         const faturas = new Map(
           retornadas.flatMap((fatura) => {

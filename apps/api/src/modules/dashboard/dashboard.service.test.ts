@@ -8,6 +8,8 @@ import { PrismaModule } from "../../common/prisma.module";
 import { PrismaService } from "../../common/prisma.service";
 import { Relogio } from "../../common/relogio";
 import { RelogioModule } from "../../common/relogio.module";
+import { FaturasPluggyService } from "../pluggy/faturas-pluggy.service";
+import { MOTIVO_CONCILIACAO_TRIPLA } from "../pluggy/pagamento-fatura-conciliacao";
 import { paraDate } from "../transactions/datas";
 import { DashboardModule } from "./dashboard.module";
 import { DashboardService } from "./dashboard.service";
@@ -338,4 +340,37 @@ test("a baixa manual no dia depois da amostra não deixa o saldo projetado parec
     saldoBancarioAtualCentavos: 500000, despesasPagasCentavos: 100000, despesasPendentesCentavos: 0, saldoFinalCentavos: null,
   });
   expect(caixa.limitacoes).toContain("movimentos_em_revisao");
+});
+
+test("faturas antigas ficam na competência original e não reduzem a projeção de dezembro ou janeiro", async () => {
+  hoje = "2026-12-21";
+  await importarFatura({ id: "novembro", vencimento: "2026-11-17", fechamento: "2026-11-10", total: 208250, pagoCentavos: null });
+  await importarFatura({ id: "dezembro", total: 100000, pagoCentavos: 100000 });
+  const referencia = new Date("2026-12-21T15:00:00Z");
+  await prisma.account.update({ where: { id: corrente }, data: {
+    pluggyContaId: "corrente-faturas", saldoPluggyCentavos: 12450, saldoPluggyAtualizadoEm: referencia,
+  } });
+  await lancar({ tipo: "gasto", valor: 4200, status: "prevista", mes: "2026-11" });
+  await lancar({ tipo: "receita", valor: 413700, status: "prevista", mes: "2027-01" });
+  expect((await painel.painel("2026-11")).gastos.confirmadosCentavos).toBe(208250);
+  expect((await painel.painel("2026-12")).caixa).toMatchObject({
+    despesasPendentesCentavos: 4200, saldoFinalCentavos: 8250,
+  });
+  expect((await painel.painel("2027-01")).caixa.saldoFinalCentavos).toBe(421950);
+});
+
+test("fatura sem confirmação direta distingue conciliação Pluggy de quitação manual", async () => {
+  hoje = "2026-12-21";
+  await prisma.creditCard.update({ where: { accountId: nubank }, data: { pluggyId: "cartao-fatura" } });
+  await importarFatura({ total: 125600, pagoCentavos: null });
+  const local = await faturaLocal();
+  const servico = new FaturasPluggyService(prisma, { hoje: () => hoje });
+  const situacao = async () => (await servico.listar()).cartoes[0]?.faturas[0];
+  expect(await situacao()).toMatchObject({ situacaoPagamento: "sem_confirmacao" });
+  await prisma.invoice.update({ where: { id: local.id }, data: {
+    conciliacaoMotivo: MOTIVO_CONCILIACAO_TRIPLA, conciliacaoDebitoId: "debito", conciliacaoCreditoId: "credito",
+  } });
+  expect(await situacao()).toMatchObject({ situacaoPagamento: "paga", fontePagamento: "conciliacao_pluggy" });
+  await prisma.pluggyBill.updateMany({ where: { accountId: nubank }, data: { pagoCentavos: 125600 } });
+  expect(await situacao()).toMatchObject({ situacaoPagamento: "paga", fontePagamento: "fatura_pluggy" });
 });

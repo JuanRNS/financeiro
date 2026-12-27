@@ -25,7 +25,7 @@ export const consultasMcp = {
   },
   consultar_faturas_bancarias: {
     schema: mesInput,
-    descricao: "Faturas oficiais já armazenadas pela Pluggy, do mês de vencimento solicitado (AAAA-MM, padrão atual). Mostra última consulta disponível; não sincroniza bancos, não informa se a fatura foi paga, e não deve ser somada à fatura interna.",
+    descricao: "Faturas oficiais já armazenadas pela Pluggy, do mês de vencimento solicitado (AAAA-MM, padrão atual). Mostra a última consulta e a situação do pagamento com sua origem quando conhecida. Consulta somente de leitura. Use um único total por ciclo.",
   },
   consultar_gastos_por_categoria: {
     schema: mesInput,

@@ -56,8 +56,9 @@ export async function guardarSnapshots(
       create: { accountId: account.id, atualizadoEm: saldo.saldoPluggyAtualizadoEm,
         observadoEm: new Date(), itemId, subtipo: conta.subtype ?? null, centavos: saldo.saldoPluggyCentavos,
         extratoDesde: extratoDesde ? new Date(extratoDesde) : null },
-      update: { observadoEm: new Date(), itemId, subtipo: conta.subtype ?? null,
-        ...(extratoDesde && { extratoDesde: new Date(extratoDesde) }) },
+      update: { itemId, subtipo: conta.subtype ?? null,
+        // O fim da cobertura só avança junto com uma nova coleta de extrato.
+        ...(extratoDesde && { observadoEm: new Date(), extratoDesde: new Date(extratoDesde) }) },
     });
   }
 }

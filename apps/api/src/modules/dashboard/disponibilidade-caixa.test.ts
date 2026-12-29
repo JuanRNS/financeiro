@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { criarUsuario, limparBanco, prepararBanco, TEMPO_PREPARO_MS } from "../../../test/db";
 import { PrismaService } from "../../common/prisma.service";
 import { carregarDisponibilidade } from "./disponibilidade-caixa";
@@ -92,6 +92,38 @@ test("snapshot repete por timestamp de origem sem duplicar e mantém subtipo e c
   const salvos = await banco.saldoBancarioSnapshot.findMany({ where: { accountId: account.id } });
   expect(salvos).toMatchObject([{ atualizadoEm: new Date("2026-12-25T10:30:00.000Z"), subtipo: "CHECKING_ACCOUNT", centavos: 32145,
     extratoDesde: new Date("2026-10-01T00:00:00.000Z") }]);
+});
+
+test("consulta apenas de saldo não estende a cobertura do extrato para consolidar contas", async () => {
+  const { userId, account, itemId } = await base();
+  const { guardarSnapshots } = await import("../pluggy/saldos-pluggy.service");
+  const atualizadoEm = "2026-12-25T10:00:00.000Z";
+  await banco.account.update({ where: { id: account.id }, data: { saldoPluggyAtualizadoEm: new Date(atualizadoEm) } });
+  await banco.account.create({ data: {
+    userId, nome: "Outra corrente", tipo: "corrente", pluggyContaId: "bank-account-2",
+    saldoPluggyCentavos: 40_000, saldoPluggyAtualizadoEm: new Date("2026-12-25T12:00:00.000Z"),
+  } });
+  const amostra = { itemId, conta: {
+    id: "bank-account", name: "Conta", type: "BANK", subtype: "CHECKING_ACCOUNT", currencyCode: "BRL",
+    balance: 1000, updatedAt: atualizadoEm,
+  } };
+  const consultar = () => banco.$transaction((tx) => carregarDisponibilidade(tx, userId, "2026-12", "2026-12-25"));
+
+  try {
+    setSystemTime(new Date("2026-12-25T11:00:00.000Z"));
+    await banco.$transaction((tx) => guardarSnapshots(tx, userId, [amostra], "2026-10-01"));
+
+    setSystemTime(new Date("2026-12-25T13:00:00.000Z"));
+    await banco.$transaction((tx) => guardarSnapshots(tx, userId, [amostra]));
+    const semExtrato = await consultar();
+    expect(semExtrato.disponibilidade.saldoCentavos).toBeNull();
+    expect(semExtrato.limitacoes).toContain("saldo_incompleto");
+
+    await banco.$transaction((tx) => guardarSnapshots(tx, userId, [amostra], "2026-10-01"));
+    expect((await consultar()).disponibilidade.saldoCentavos).toBe(140_000);
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("dois cortes reconciliados levam as duas pontas da transferência à mesma referência", async () => {

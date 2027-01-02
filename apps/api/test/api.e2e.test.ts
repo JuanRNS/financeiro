@@ -466,3 +466,16 @@ test("MCP: chave distinta, dono explícito, acesso isolado e nenhuma rota de esc
     if (anterior.dono === undefined) delete process.env.MCP_OWNER_USER_ID; else process.env.MCP_OWNER_USER_ID = anterior.dono;
   }
 });
+
+test("configurações da Pluggy exigem sessão, validam a entrada e persistem a agenda", async () => {
+  const caminho = "/api/pluggy/configuracoes";
+  const dados = { inicioHistorico: "2026-10-01", horariosMovimentos: ["19:30", "07:15"], horariosFaturas: [] };
+  const autenticado = () => request(app.getHttpServer()).patch(caminho).set("x-api-key", CHAVE).set("Cookie", cookieAutenticado);
+  await request(app.getHttpServer()).patch(caminho).set("x-api-key", CHAVE).send(dados).expect(401);
+  await autenticado().send({ ...dados, inicioHistorico: "2099-01-01" }).expect(400);
+  await autenticado().send({ ...dados, horariosFaturas: ["25:00"] }).expect(400);
+  await autenticado().send({ ...dados, horariosMovimentos: ["07:15", "07:15"] }).expect(400);
+  await autenticado().send(dados).expect(200);
+  const resposta = await request(app.getHttpServer()).get(caminho).set("x-api-key", CHAVE).set("Cookie", cookieAutenticado).expect(200);
+  expect(resposta.body).toEqual({ ...dados, horariosMovimentos: ["07:15", "19:30"] });
+});

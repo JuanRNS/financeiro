@@ -1,25 +1,29 @@
 import "reflect-metadata";
-import { expect, test } from "bun:test";
-import { ScheduleModule, SchedulerRegistry } from "@nestjs/schedule";
-import { Test } from "@nestjs/testing";
+import { expect, mock, setSystemTime, test } from "bun:test";
+import type { ConfiguracoesPluggyService } from "./configuracoes-pluggy.service";
 import { AgendaFaturasPluggy } from "./agenda-faturas-pluggy";
-import { FaturasPluggyService } from "./faturas-pluggy.service";
+import type { FaturasPluggyService } from "./faturas-pluggy.service";
 
-test("consulta da Pluggy fica agendada de duas em duas horas no horário de Fortaleza", async () => {
-  const modulo = await Test.createTestingModule({
-    imports: [ScheduleModule.forRoot()],
-    providers: [
-      AgendaFaturasPluggy,
-      { provide: FaturasPluggyService, useValue: { consultar: async () => ({ consultados: 0, faturas: 0, falhas: 0 }) } },
-    ],
-  }).compile();
+test("agenda de faturas usa o horário salvo em Fortaleza e respeita a pausa", async () => {
+  let horariosFaturas = ["08:00"];
+  const consultar = mock(async () => ({ consultados: 0, faturas: 0, falhas: 0 }));
+  const agenda = new AgendaFaturasPluggy(
+    { consultar } as unknown as FaturasPluggyService,
+    { obter: async () => ({ horariosFaturas }) } as unknown as ConfiguracoesPluggyService,
+  );
   try {
-    await modulo.init();
-    const job = modulo.get(SchedulerRegistry).getCronJob("faturas-pluggy");
-    const proximas = job.nextDates(6);
-    expect(proximas.every((data) => data.zoneName === "America/Fortaleza")).toBe(true);
-    expect(proximas.map((data) => data.toFormat("HH:mm")).sort()).toEqual(["08:00", "10:00", "12:00", "14:00", "16:00", "18:00"]);
+    setSystemTime(new Date("2026-12-20T11:15:00Z"));
+    await agenda.consultar();
+    expect(consultar).not.toHaveBeenCalled();
+
+    horariosFaturas = ["08:15"];
+    await agenda.consultar();
+    expect(consultar).toHaveBeenCalledTimes(1);
+
+    horariosFaturas = [];
+    await agenda.consultar();
+    expect(consultar).toHaveBeenCalledTimes(1);
   } finally {
-    await modulo.close();
+    setSystemTime();
   }
 });

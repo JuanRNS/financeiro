@@ -214,3 +214,27 @@ test("(3) as falhas do job agendado são registradas com um resumo seguro, sem a
     aviso.mockRestore(); erro.mockRestore(); executar.mockRestore(); executarCredito.mockRestore();
   }
 });
+
+test("o corte salvo no painel substitui o ambiente sem apagar os movimentos anteriores", async () => {
+  const { userId, servico } = await iniciar();
+  const roteiro: Roteiro = {
+    contas: [{ id: "conta-1", type: "BANK", name: "Conta 1", currencyCode: "BRL", balance: 100 }],
+    movimentos: { "conta-1": [
+      { ...bruto, id: "primeira-entrada", type: "CREDIT", amount: 11.57, operationType: "FOLHA_PAGAMENTO" },
+      { ...bruto, date: "2026-10-16", id: "segunda-entrada", type: "CREDIT", amount: 20, operationType: "FOLHA_PAGAMENTO" },
+    ] },
+  };
+  await comPluggy(roteiro, "2026-10-16", async () => {
+    expect(await servico.executar()).toMatchObject({ lancados: 1 });
+    expect(await banco.transaction.count({ where: { externalId: "primeira-entrada" } })).toBe(0);
+    await banco.pluggyConfiguracao.create({
+      data: { userId, inicioHistorico: new Date("2026-10-15"), horariosMovimentos: ["08:15"], horariosFaturas: [] },
+    });
+    expect(await servico.executar()).toMatchObject({ lancados: 1 });
+    expect((await servico.pendentes(1)).inicio).toBe("2026-10-15");
+    await banco.pluggyConfiguracao.update({ where: { userId }, data: { inicioHistorico: null } });
+    await expect(servico.executar()).rejects.toThrow("defina a data inicial");
+    expect((await servico.pendentes(1)).inicio).toBeNull();
+    expect(await banco.transaction.count()).toBe(2);
+  });
+});

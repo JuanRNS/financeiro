@@ -60,7 +60,7 @@ export function ConciliarMovimento({ item, aoFechar, aoConfirmar }: {
       <div className="grid gap-1 rounded-lg bg-muted/50 p-3">
         <p className="font-medium wrap-anywhere">{item.descricao}</p>
         <p className="text-sm text-muted-foreground">
-          {item.contaNome}{item.data && ` · ${formatarData(item.data.slice(0, 10))}`}
+          {item.contaNome}{item.data && ` · ${formatarData(item.data.slice(0, 10))}`} · Final {item.externalId.slice(-8)}
         </p>
         {item.centavos !== null && <Dinheiro centavos={item.centavos} className="text-sm" />}
       </div>
@@ -104,7 +104,7 @@ export function ConciliarMovimento({ item, aoFechar, aoConfirmar }: {
                   <CampoSelecao id="contraparte-conciliacao" rotulo="Movimento correspondente" value={contraparteId} vazio="Selecione o outro movimento"
                     opcoes={contrapartes.filter((par) => par.tipo === tipo).map((par) => ({
                       valor: par.externalId,
-                      rotulo: `${par.data ? formatarData(par.data.slice(0, 10)) + " · " : ""}${par.contaNome} · ${par.descricao}`,
+                      rotulo: `${par.data ? formatarData(par.data.slice(0, 10)) + " · " : ""}${par.contaNome} · ${par.descricao} · Final ${par.externalId.slice(-8)}`,
                     }))}
                     onChange={(evento) => { setContraparteId(evento.target.value); setErro(undefined); }} />
                   {selecionada && (

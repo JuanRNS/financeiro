@@ -3,6 +3,18 @@ import { dataSchema, idSchema } from "./comum";
 
 export const MEU_PLUGGY_CONNECTOR_ID = 200;
 
+const horariosPluggySchema = z.array(
+  z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, "use horários no formato HH:mm"),
+).refine((horarios) => new Set(horarios).size === horarios.length, "remova os horários repetidos");
+
+export const configuracaoPluggySchema = z.strictObject({
+  inicioHistorico: dataSchema.nullable(),
+  horariosMovimentos: horariosPluggySchema,
+  horariosFaturas: horariosPluggySchema,
+});
+
+export type ConfiguracaoPluggy = z.infer<typeof configuracaoPluggySchema>;
+
 export const conexaoPluggySchema = z.object({
   itemId: z.uuid("informe um Item ID válido"),
   instituicao: z.string().trim().min(1).max(100).optional(),

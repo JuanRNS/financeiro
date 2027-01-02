@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 const ABAS = [
   { href: "/pluggy", rotulo: "Conexões" },
   { href: "/pluggy/faturas", rotulo: "Faturas importadas" },
+  { href: "/pluggy/configuracoes", rotulo: "Configurações" },
 ];
 
 export default function LayoutPluggy({ children }: { children: ReactNode }) {

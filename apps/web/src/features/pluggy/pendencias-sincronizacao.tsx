@@ -64,7 +64,7 @@ export function PendenciasSincronizacao() {
             {({ inicio, itens, temProxima }) => (
               <>
                 <p className="text-sm text-muted-foreground">
-                  {inicio ? `Histórico consultado a partir de ${formatarData(inicio)}.` : "A sincronização automática está desativada."}
+                  {inicio ? `Histórico consultado a partir de ${formatarData(inicio)}.` : "A data inicial da sincronização está em branco."}
                 </p>
                 {itens.length ? (
                   <ul className="divide-y rounded-xl border">
@@ -72,7 +72,7 @@ export function PendenciasSincronizacao() {
                       <li key={item.externalId} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
                         <div className="min-w-0 wrap-anywhere text-sm">
                           <p className="font-medium">{item.descricao}</p>
-                          <p className="text-muted-foreground">{item.contaNome} · {item.data ? formatarData(item.data.slice(0, 10)) : "Data indisponível"}</p>
+                          <p className="text-muted-foreground">{item.contaNome} · {item.data ? formatarData(item.data.slice(0, 10)) : "Data indisponível"} · Final {item.externalId.slice(-8)}</p>
                           <p className="text-[var(--warning)]">{MOTIVOS[item.motivo] ?? "Movimento em revisão"}</p>
                         </div>
                         <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">

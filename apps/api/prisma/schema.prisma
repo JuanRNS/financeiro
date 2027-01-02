@@ -83,6 +83,7 @@ model User {
   loans                Loan[]
   pluggyConnections    PluggyConnection[]
   pluggyMovimentos     PluggyMovimento[]
+  pluggyConfiguracao   PluggyConfiguracao?
 
   @@map("users")
 }
@@ -378,4 +379,14 @@ model PluggyMovimento {
   @@id([userId, externalId])
   @@index([userId, data])
   @@map("pluggy_movimentos")
+}
+
+model PluggyConfiguracao {
+  userId              String   @id @map("user_id")
+  inicioHistorico     DateTime? @map("inicio_historico") @db.Date
+  horariosMovimentos  String[] @map("horarios_movimentos")
+  horariosFaturas     String[] @map("horarios_faturas")
+  user                User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@map("pluggy_configuracoes")
 }

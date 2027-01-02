@@ -1,8 +1,9 @@
 import { Body, Controller, Get, Header, Param, Patch, Post, Query } from "@nestjs/common";
-import { conciliacaoPluggySchema, conexaoPluggySchema, consultaEntradasPluggySchema, estadoConexaoPluggySchema, importarEntradasPluggySchema } from "@financeiro/shared";
-import type { ConciliacaoPluggyDados, ConexaoPluggyDados, ConsultaEntradasPluggyDados, EstadoConexaoPluggy, ImportarEntradasPluggyDados } from "@financeiro/shared";
+import { conciliacaoPluggySchema, configuracaoPluggySchema, conexaoPluggySchema, consultaEntradasPluggySchema, estadoConexaoPluggySchema, importarEntradasPluggySchema } from "@financeiro/shared";
+import type { ConciliacaoPluggyDados, ConfiguracaoPluggy, ConexaoPluggyDados, ConsultaEntradasPluggyDados, EstadoConexaoPluggy, ImportarEntradasPluggyDados } from "@financeiro/shared";
 import { z } from "zod";
 import { ZodPipe } from "../../common/zod.pipe";
+import { ConfiguracoesPluggyService } from "./configuracoes-pluggy.service";
 import { FaturasPluggyService } from "./faturas-pluggy.service";
 import { ConexoesService } from "./conexoes.service";
 import { EntradasPluggyService } from "./entradas-pluggy.service";
@@ -14,6 +15,7 @@ import { ConciliacaoPluggyService } from "./conciliacao-pluggy.service";
 @Controller("pluggy")
 export class PluggyController {
   constructor(
+    private readonly configuracoes: ConfiguracoesPluggyService,
     private readonly conexoes: ConexoesService,
     private readonly faturas: FaturasPluggyService,
     private readonly entradas: EntradasPluggyService,
@@ -22,6 +24,18 @@ export class PluggyController {
     private readonly saldos: SaldosPluggyService,
     private readonly conciliacao: ConciliacaoPluggyService,
   ) {}
+
+  @Get("configuracoes")
+  @Header("Cache-Control", "no-store")
+  obterConfiguracoes() {
+    return this.configuracoes.obter();
+  }
+
+  @Patch("configuracoes")
+  @Header("Cache-Control", "no-store")
+  atualizarConfiguracoes(@Body(new ZodPipe(configuracaoPluggySchema)) dados: ConfiguracaoPluggy) {
+    return this.configuracoes.atualizar(dados);
+  }
 
   @Get("conexoes")
   @Header("Cache-Control", "no-store")

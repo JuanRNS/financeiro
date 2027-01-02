@@ -8,6 +8,7 @@ import { PrismaService } from "../../common/prisma.service";
 import { Relogio } from "../../common/relogio";
 import { paraDate } from "../transactions/datas";
 import { SincronizacaoCreditoService } from "../loans/sincronizacao-credito.service";
+import { horarioPluggy, lerConfiguracaoPluggy } from "./configuracoes-pluggy.service";
 import { itensConfigurados } from "./itens-configurados";
 import { PreviaSincronizacaoService } from "./previa-sincronizacao.service";
 import { centavosPluggy as centavos } from "./centavos-pluggy";
@@ -49,9 +50,21 @@ export class SincronizacaoMovimentosService {
     private readonly credito: SincronizacaoCreditoService,
   ) {}
 
-  @Cron("15 8,12,16,20 * * *", { name: "movimentos-pluggy", timeZone: "America/Fortaleza", waitForCompletion: true })
+  @Cron("* * * * *", { name: "movimentos-pluggy", waitForCompletion: true })
+  async verificarAgenda(): Promise<void> {
+    const horario = horarioPluggy(new Date());
+    try {
+      const userId = await usuarioAtualId(this.prisma);
+      const configuracao = await lerConfiguracaoPluggy(this.prisma, userId);
+      if (configuracao.inicioHistorico && configuracao.horariosMovimentos.includes(horario)) {
+        await this.agendar();
+      }
+    } catch (erro) {
+      this.logger.error(`Não foi possível consultar a agenda de movimentos Pluggy (${resumoDoErro(erro)}).`);
+    }
+  }
+
   async agendar(): Promise<void> {
-    if (!dataISO.safeParse(process.env.PLUGGY_MOVIMENTOS_DESDE).success) return;
     try {
       await this.credito.executar();
     } catch (erro) {
@@ -66,9 +79,9 @@ export class SincronizacaoMovimentosService {
   }
 
   async executar(virada?: IntegracaoInicial) {
-    const inicio = dataISO.safeParse(process.env.PLUGGY_MOVIMENTOS_DESDE).data;
-    if (!inicio) throw new BadRequestException("configure PLUGGY_MOVIMENTOS_DESDE antes de registrar movimentos");
     const userId = await usuarioAtualId(this.prisma);
+    const { inicioHistorico: inicio } = await lerConfiguracaoPluggy(this.prisma, userId);
+    if (!inicio) throw new BadRequestException("defina a data inicial nas configurações da Pluggy");
     const itens = await itensConfigurados(this.prisma, userId);
     if (virada) itens.delete(virada.excluirItemDaColeta);
     const coleta = await this.previa.coletar(inicio, itens, true);
@@ -197,7 +210,7 @@ export class SincronizacaoMovimentosService {
       skip: (pagina - 1) * 30, take: 31,
     });
     return { itens: itens.slice(0, 30), temProxima: itens.length > 30,
-      inicio: dataISO.safeParse(process.env.PLUGGY_MOVIMENTOS_DESDE).data ?? null };
+      inicio: (await lerConfiguracaoPluggy(this.prisma, userId)).inicioHistorico };
 
   }
 

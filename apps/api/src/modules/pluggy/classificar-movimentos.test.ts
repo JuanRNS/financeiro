@@ -44,3 +44,15 @@ test("tipos especiais não entram como receita e pagamento de cartão fica ligad
     expect.objectContaining({ id: "fatura", tipo: "pagamento_cartao", fatura: "dezembro", centavos: 12759 }),
   ]);
 });
+
+test("mantém saque de cartão via Pix em revisão quando o banco envia um crédito", () => {
+  const paymentData = { payer: titular, receiver: titular, referenceNumber: "referencia-teste" };
+  const saque = {
+    ...credito, id: "saque-cartao", description: "SAQUE CARTAO TRANSF PIX* - DOCTO: TESTE", operationType: "CARTAO", paymentData,
+  };
+  const debito = { ...credito, id: "pix-proprio", type: "DEBIT", amount: -127.59, paymentData };
+  expect(classificar([{ conta, transacao: saque }, { conta: { ...conta, id: "conta-b" }, transacao: debito }])).toEqual([
+    { id: "saque-cartao", tipo: "revisao", motivo: "natureza_nao_confirmada" },
+    { id: "pix-proprio", tipo: "revisao", motivo: "transferencia_sem_par_unico" },
+  ]);
+});

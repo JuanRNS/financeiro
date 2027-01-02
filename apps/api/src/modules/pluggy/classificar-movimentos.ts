@@ -1,6 +1,7 @@
 import type { DataISO } from "@financeiro/shared";
 import { z } from "zod";
 import type { PluggyConta, PluggyTransacao } from "./pluggy.tipos";
+import { ehSaqueCartaoPix } from "./saque-cartao-pix";
 
 const dataISO = z.iso.date();
 const DIA_MS = 86_400_000;
@@ -107,6 +108,10 @@ export function classificarMovimentos(movimentos: Movimento[], inicio: DataISO, 
     const credito = transacao.type === "CREDIT";
     if (valor === null || (valor > 0) !== (conta.type === "BANK" ? credito : !credito)) {
       resultado.push({ id, tipo: "revisao", motivo: "sinal_inconsistente" });
+      continue;
+    }
+    if (conta.type === "BANK" && ehSaqueCartaoPix(transacao.description)) {
+      resultado.push({ id, tipo: "revisao", motivo: "natureza_nao_confirmada" });
       continue;
     }
     candidatos.set(id, {

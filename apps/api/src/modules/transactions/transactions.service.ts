@@ -30,6 +30,8 @@ export class TransactionsService {
     return this.prisma.transaction.findMany({
       where: {
         userId,
+        account: { oculta: false },
+        NOT: { contaDestino: { oculta: true } },
         mesCompetencia: filtro.mes ?? mesDe(this.relogio.hoje()),
         ...(accountId !== undefined && { OR: [{ accountId }, { contaDestinoId: accountId }] }),
       },
@@ -63,7 +65,10 @@ export class TransactionsService {
     await this.garantirCategoria(userId, input.categoryId, input.tipo);
     const categoryId = input.categoryId;
     if (conta.tipo !== "cartao") {
-      return this.prisma.transaction.create({ data: { ...base, categoryId, mesCompetencia: mesDe(input.dataCompra) } });
+      return this.prisma.transaction.create({
+        data: { ...base, categoryId, mesCompetencia: mesDe(input.dataCompra),
+          realizadoEm: base.status === "confirmada" ? base.dataCompra : null },
+      });
     }
     if (input.tipo === "receita") throw new BadRequestException("cartão não aceita receita: estornos ficam fora do MVP");
     return this.prisma.$transaction(async (tx) => {
@@ -76,6 +81,11 @@ export class TransactionsService {
   async atualizar(id: string, dados: LancamentoAtualizar): Promise<Transaction> {
     const userId = await usuarioAtualId(this.prisma);
     const atual = await this.buscarEditavel(userId, id);
+    if (atual.origem === "pluggy" &&
+        ((dados.dataCompra !== undefined && +paraDate(dados.dataCompra) !== +atual.dataCompra) ||
+         (dados.valorCentavos !== undefined && dados.valorCentavos !== atual.valorCentavos))) {
+      throw new ConflictException("data e valor de um movimento bancário são originais da instituição");
+    }
     if (dados.categoryId !== undefined) {
       if (atual.tipo === "transferencia") throw new BadRequestException("transferência não tem categoria");
       await this.garantirCategoria(userId, dados.categoryId, atual.tipo);
@@ -86,10 +96,14 @@ export class TransactionsService {
       ...(dados.descricao !== undefined && { descricao: dados.descricao }),
     };
     const { dataCompra } = dados;
-    if (dataCompra === undefined) return this.prisma.transaction.update({ where: { id }, data: campos });
+    if (dataCompra === undefined || atual.origem === "pluggy") return this.prisma.transaction.update({ where: { id }, data: campos });
     const comData = { ...campos, dataCompra: paraDate(dataCompra), status: statusPelaData(dataCompra, this.relogio.hoje()) };
     if (atual.account.tipo !== "cartao") {
-      return this.prisma.transaction.update({ where: { id }, data: { ...comData, mesCompetencia: mesDe(dataCompra) } });
+      return this.prisma.transaction.update({
+        where: { id },
+        data: { ...comData, mesCompetencia: mesDe(dataCompra),
+          realizadoEm: atual.tipo !== "transferencia" && comData.status === "confirmada" ? comData.dataCompra : null },
+      });
     }
     return this.prisma.$transaction(async (tx) => {
       const fatura = await this.faturaDaCompra(tx, atual.account, dataCompra);
@@ -106,16 +120,23 @@ export class TransactionsService {
   private async buscarEditavel(userId: string, id: string): Promise<Transaction & { account: ContaComCartao }> {
     const lancamento = await this.prisma.transaction.findFirst({
       where: { id, userId },
-      include: { invoice: true, account: { include: { creditCard: true } } },
+      include: {
+        invoice: true, account: { include: { creditCard: true } },
+        liquidacoes: { select: { id: true }, take: 1 }, liquidacaoBancaria: { select: { id: true } },
+      },
     });
     if (!lancamento) throw new NotFoundException("lançamento não encontrado");
+    if (lancamento.liquidacoes.length || lancamento.liquidacaoBancaria) {
+      throw new ConflictException("lançamento com liquidação vinculada");
+    }
     if (lancamento.installmentPurchaseId !== null) throw new ConflictException("Altere pelo parcelamento");
     if (lancamento.recurrenceId !== null) throw new ConflictException("Altere pela recorrência");
     if (lancamento.status === "cancelada") throw new ConflictException("lançamento cancelado não pode ser alterado");
     if (lancamento.invoice && lancamento.invoice.status !== "aberta") {
       throw new ConflictException("lançamento em fatura fechada ou paga não pode ser alterado nem cancelado");
     }
-    return lancamento;
+    const { liquidacoes: _liquidacoes, liquidacaoBancaria: _liquidacaoBancaria, ...editavel } = lancamento;
+    return editavel;
   }
 
   private async faturaDaCompra(tx: Prisma.TransactionClient, conta: ContaComCartao, dataCompra: DataISO): Promise<Invoice> {

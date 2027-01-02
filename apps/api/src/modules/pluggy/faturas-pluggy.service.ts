@@ -1,3 +1,4 @@
+import { centavosPluggy } from "./centavos-pluggy";
 import { Injectable, Logger } from "@nestjs/common";
 import type { ConsultaFaturasPluggy, FaturasPluggy } from "@financeiro/shared";
 import { z } from "zod";
@@ -8,7 +9,8 @@ import { paraDataISO, paraDate } from "../transactions/datas";
 import { itensDesativados } from "./itens-configurados";
 import { PluggyClient, PluggyErro } from "./pluggy.client";
 import type { PluggyFatura } from "./pluggy.tipos";
-import { pagamentosCompartilhados, situacaoPagamento, valorPagoDaFatura } from "./pagamentos-fatura-pluggy";
+import { MOTIVO_CONCILIACAO_TRIPLA } from "./pagamento-fatura-conciliacao";
+import { pagamentosCompartilhados, pagamentosNosCiclos, situacaoPagamento, valorPagoDaFatura } from "./pagamentos-fatura-pluggy";
 
 const dataISO = z.iso.date();
 
@@ -20,7 +22,7 @@ function normalizarFatura(fatura: PluggyFatura, hoje: string, idsCompartilhados:
   // Quando não há data de fechamento, só usa o registro do banco a partir do vencimento.
   if ((fechamento ?? vencimento) > hoje || (fechamento && fechamento > vencimento)) return null;
 
-  const totalCentavos = Math.round(fatura.totalAmount * 100);
+  const totalCentavos = centavosPluggy(fatura.totalAmount);
   if (totalCentavos < -2_147_483_648 || totalCentavos > 2_147_483_647) return null;
   const pagoCentavos = valorPagoDaFatura(fatura, hoje, idsCompartilhados);
   return { pluggyId: id, vencimento: paraDate(vencimento), fechamento: fechamento ? paraDate(fechamento) : null, totalCentavos,
@@ -37,10 +39,17 @@ export class FaturasPluggyService {
   async listar(): Promise<FaturasPluggy> {
     const userId = await usuarioAtualId(this.prisma);
     const cartoes = await this.prisma.creditCard.findMany({
-      where: { pluggyId: { not: null }, account: { userId, ativo: true } },
+      where: { pluggyId: { not: null }, account: { userId, ativo: true, oculta: false } },
       select: {
         accountId: true,
-        account: { select: { nome: true } },
+        account: { select: {
+          nome: true,
+          invoices: {
+            where: { status: "paga", conciliacaoMotivo: MOTIVO_CONCILIACAO_TRIPLA,
+              conciliacaoDebitoId: { not: null }, conciliacaoCreditoId: { not: null } },
+            select: { dataVencimento: true, dataFechamento: true },
+          },
+        } },
         pluggyFaturasConsultadasEm: true,
         pluggyBills: { orderBy: { vencimento: "desc" } },
       },
@@ -51,12 +60,21 @@ export class FaturasPluggyService {
       id: cartao.accountId,
       nome: cartao.account.nome,
       consultadoEm: cartao.pluggyFaturasConsultadasEm?.toISOString() ?? null,
-      faturas: cartao.pluggyBills.map((fatura) => ({
-        id: fatura.pluggyId, vencimento: paraDataISO(fatura.vencimento),
-        fechamento: fatura.fechamento ? paraDataISO(fatura.fechamento) : null,
-        totalCentavos: fatura.totalCentavos,
-        situacaoPagamento: situacaoPagamento(fatura.totalCentavos, fatura.pagoCentavos),
-      })),
+      faturas: cartao.pluggyBills.map((fatura) => {
+        const situacao = situacaoPagamento(fatura.totalCentavos, fatura.pagoCentavos);
+        const conciliada = situacao !== "paga" && fatura.totalCentavos > 0 && fatura.fechamento &&
+          cartao.pluggyBills.filter((b) => +b.vencimento === +fatura.vencimento).length === 1 &&
+          cartao.account.invoices.some((i) =>
+            +i.dataVencimento === +fatura.vencimento && +i.dataFechamento === +fatura.fechamento!);
+        return {
+          id: fatura.pluggyId, vencimento: paraDataISO(fatura.vencimento),
+          fechamento: fatura.fechamento ? paraDataISO(fatura.fechamento) : null,
+          totalCentavos: fatura.totalCentavos,
+          situacaoPagamento: conciliada ? "paga" : situacao,
+          ...(conciliada ? { fontePagamento: "conciliacao_pluggy" as const }
+            : situacao !== "sem_confirmacao" ? { fontePagamento: "fatura_pluggy" as const } : {}),
+        };
+      }),
     })) };
   }
 
@@ -74,7 +92,7 @@ export class FaturasPluggyService {
     const userId = await usuarioAtualId(this.prisma);
     const desativados = await itensDesativados(this.prisma, userId);
     const cartoes = await this.prisma.creditCard.findMany({
-      where: { pluggyId: { not: null }, account: { userId, ativo: true } },
+      where: { pluggyId: { not: null }, account: { userId, ativo: true, oculta: false } },
       select: { accountId: true, pluggyId: true },
     });
     const pluggy = new PluggyClient({ clientId, clientSecret });
@@ -84,7 +102,7 @@ export class FaturasPluggyService {
       if (!pluggyId) continue;
       try {
         if (desativados.size && desativados.has(await pluggy.itemDaConta(pluggyId))) continue;
-        const retornadas = await pluggy.faturas(pluggyId);
+        const retornadas = pagamentosNosCiclos(await pluggy.faturas(pluggyId), hoje);
         const compartilhados = pagamentosCompartilhados(retornadas);
         const faturas = new Map(
           retornadas.flatMap((fatura) => {

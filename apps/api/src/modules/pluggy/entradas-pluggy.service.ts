@@ -1,3 +1,4 @@
+import { centavosPluggy } from "./centavos-pluggy";
 import { BadGatewayException, BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { mesDe } from "@financeiro/shared";
 import type { ConsultaEntradasPluggyDados, ContasEntradasPluggy, EntradaPluggy, ImportacaoEntradasPluggy, ImportarEntradasPluggyDados } from "@financeiro/shared";
@@ -24,7 +25,7 @@ function prepararEntrada(transacao: PluggyTransacao, { inicio, fim }: ConsultaEn
   const data = dataISO.safeParse(transacao.date.slice(0, 10)).data;
   if (!data || data < inicio || data > fim) return null;
   const valor = transacao.amountInAccountCurrency ?? (transacao.currencyCode === "BRL" ? transacao.amount : null);
-  const valorCentavos = valor === null ? 0 : Math.round(valor * 100);
+  const valorCentavos = valor === null ? 0 : centavosPluggy(valor);
   if (valorCentavos <= 0 || valorCentavos > 2_147_483_647) return null;
   return { id: transacao.id, valorCentavos, data, descricao: transacao.description?.trim() || "Entrada bancária" };
 }

@@ -13,7 +13,7 @@ export class AccountsService {
 
   async listar(opcoes?: { saldo: "local" }): Promise<ContaResposta[]> {
     const userId = await usuarioAtualId(this.prisma);
-    const contas = await this.prisma.account.findMany({ where: { userId }, include: COM_CARTAO, orderBy: { createdAt: "asc" } });
+    const contas = await this.prisma.account.findMany({ where: { userId, oculta: false }, include: COM_CARTAO, orderBy: { createdAt: "asc" } });
     return Promise.all(contas.map((conta) => this.responder(conta, opcoes?.saldo === "local")));
   }
 

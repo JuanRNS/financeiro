@@ -70,7 +70,7 @@ export function FaturasPluggy() {
                           <TableRow key={fatura.id}>
                           <TableCell data-label="Vencimento">{formatarData(fatura.vencimento)}</TableCell>
                           <TableCell data-label="Fechamento">{fatura.fechamento ? formatarData(fatura.fechamento) : "—"}</TableCell>
-                          <TableCell data-label="Situação"><SituacaoFaturaBanco situacao={fatura.situacaoPagamento} /></TableCell>
+                          <TableCell data-label="Situação"><SituacaoFaturaBanco situacao={fatura.situacaoPagamento} fonte={fatura.fontePagamento} /></TableCell>
                           <TableCell data-label="Total informado pelo banco" className="text-right"><Dinheiro centavos={fatura.totalCentavos} /></TableCell>
                           </TableRow>
                         ))}

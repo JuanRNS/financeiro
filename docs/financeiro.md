@@ -159,7 +159,7 @@ Segurança do MVP: ignorar qualquer `chat_id` diferente de `TELEGRAM_ALLOWED_CHA
 
 Telas: painel do mês, lançamentos, contas e cartões, faturas, parcelamentos, recorrências, receitas futuras, categorias e orçamentos, grupos, pendências do bot, bancos conectados (fase 3).
 
-Painel do mês: receitas (previstas e recebidas), gastos, parcelas do mês, recorrências, faturas abertas, saldo projetado = receitas − gastos previstos.
+O painel do mês reúne o fluxo por competência e a disponibilidade de caixa. O saldo bancário e os compromissos em aberto alimentam a projeção contínua. [Projeção de caixa](projecao-financeira.md)
 
 ## Pluggy (Fase 3 — não implementar antes)
 

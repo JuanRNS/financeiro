@@ -108,3 +108,12 @@ Registro de desvios das versões previstas e de escolhas futuras.
 - `PATCH /accounts/:id` aceita `saldoInicialCentavos` (cartão → 400). Categoria usada por lançamento, parcelamento ou recorrência não muda de `tipo` (409).
 - `GET /api/health` (decorator `@Publico()`, que o `ApiKeyGuard` respeita pelo `Reflector`) faz `SELECT 1` e responde `{ ok: true }` ou 503 `{ mensagem: "banco de dados indisponível" }`, sem detalhes do erro. É a única rota sem chave.
 - Seed na subida: o `build` também empacota `prisma/seed.ts` em `dist/seed.js` (`bun build --target=node`, `@prisma/*` e `pg` externos), e o container roda `prisma migrate deploy`, `node dist/seed.js` e só então o Nest. O seed só lê `DATABASE_URL` do ambiente (não usa o `.env`) e é idempotente: só popula banco sem nenhum usuário; se já houver usuário, loga "seed ignorado" e não toca em nada (evita recriar contas/categorias padrão renomeadas ou excluídas).
+
+
+## Projeção contínua de caixa
+
+- O painel preserva a competência de compras e ocorrências. A projeção tem por referência o saldo disponível nas contas elegíveis e carrega os saldos entre meses.
+- O vencimento de uma despesa à vista não é evidência de pagamento. A liquidação tem data e valor próprios e pode apontar para a movimentação bancária original.
+- O histórico só exibe saldo de abertura ou fechamento com evidência temporal suficiente. A migração mantém registros legados para revisão.
+- A fatura representa o compromisso de caixa do cartão. Pagamentos parciais reduzem a obrigação e pagamentos agendados continuam previstos até confirmação.
+- [Auditoria, contrato e validação local](projecao-financeira.md).

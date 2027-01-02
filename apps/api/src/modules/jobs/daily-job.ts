@@ -51,12 +51,15 @@ export class DailyJob {
   }
 
   /**
-   * Gastos à vista e de recorrência, e transferências, viram `confirmada` no dia; parcelas só quando a fatura fecha.
-   * Receitas ficam `prevista` até o usuário marcar o recebimento.
+   * O dia previsto atualiza o registro das compras no cartão e das transferências internas.
+   * Despesas à vista, receitas e pagamentos agendados de fatura exigem evidência de liquidação.
    */
   private async confirmarRealizados(hoje: DataISO): Promise<number> {
     const confirmados = await this.prisma.transaction.updateMany({
-      where: { tipo: { in: ["gasto", "transferencia"] }, status: "prevista", installmentPurchaseId: null, dataCompra: { lte: paraDate(hoje) } },
+      where: {
+        status: "prevista", installmentPurchaseId: null, dataCompra: { lte: paraDate(hoje) },
+        OR: [{ tipo: "gasto", invoiceId: { not: null } }, { tipo: "transferencia", invoiceId: null }],
+      },
       data: { status: "confirmada" },
     });
     return confirmados.count;

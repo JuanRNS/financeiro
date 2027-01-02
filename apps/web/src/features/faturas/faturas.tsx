@@ -90,7 +90,7 @@ export function Faturas() {
                       <TableCell data-label="Situação">
                         {banco ? (
                           <div className="grid gap-1">
-                            <SituacaoFaturaBanco situacao={banco.situacaoPagamento} />
+                            <SituacaoFaturaBanco situacao={banco.situacaoPagamento} fonte={banco.fontePagamento} />
                             {interna && !(interna.status === "paga" && banco.situacaoPagamento === "paga") && (
                               <div className="flex flex-wrap items-center gap-1">
                                 <Status status={interna.status} />

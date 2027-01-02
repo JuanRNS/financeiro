@@ -97,6 +97,7 @@ model Account {
   saldoPluggyCentavos      Int?      @map("saldo_pluggy_centavos")
   saldoPluggyAtualizadoEm  DateTime? @map("saldo_pluggy_atualizado_em")
   ativo        Boolean   @default(true)
+  oculta       Boolean   @default(false)
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
@@ -107,9 +108,24 @@ model Account {
   transfersIn          Transaction[]         @relation("ContaDestino")
   installmentPurchases InstallmentPurchase[]
   recurrences          Recurrence[]
+  saldosHistoricos      SaldoBancarioSnapshot[]
 
   @@unique([userId, nome])
   @@map("accounts")
+}
+
+model SaldoBancarioSnapshot {
+  accountId    String   @map("account_id")
+  atualizadoEm DateTime @map("atualizado_em")
+  observadoEm  DateTime @default(now()) @map("observado_em")
+  itemId       String?  @map("item_id")
+  subtipo      String?
+  centavos     Int
+  extratoDesde DateTime? @db.Date @map("extrato_desde")
+  account      Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@id([accountId, atualizadoEm])
+  @@map("saldo_bancario_snapshots")
 }
 
 model CreditCard {
@@ -146,6 +162,7 @@ model Loan {
   userId                 String    @map("user_id")
   pluggyId               String?   @map("pluggy_id")
   instituicao            String
+  oculto                 Boolean   @default(false)
   descricao              String
   tipo                   TipoContratoCredito
   valorContratadoCentavos Int?     @map("valor_contratado_centavos")
@@ -226,6 +243,7 @@ model Transaction {
   dataCompra            DateTime        @map("data_compra") @db.Date
   mesCompetencia        String          @map("mes_competencia") // YYYY-MM
   status                StatusTransacao
+  realizadoEm           DateTime?       @db.Date @map("realizado_em")
   origem                Origem
   externalId            String?         @map("external_id")
   createdAt             DateTime        @default(now()) @map("created_at")
@@ -239,6 +257,9 @@ model Transaction {
   installmentPurchase InstallmentPurchase? @relation(fields: [installmentPurchaseId], references: [id], onDelete: Restrict)
   recurrence          Recurrence?          @relation(fields: [recurrenceId], references: [id], onDelete: Restrict)
 
+  liquidacoes          LiquidacaoOcorrencia[] @relation("Ocorrencia")
+  liquidacaoBancaria   LiquidacaoOcorrencia?  @relation("MovimentoBancario")
+
   // Uma ocorrência por recorrência e data: o job diário fica idempotente. No cartão,
   // duas ocorrências podem cair na mesma fatura (mesmo mesCompetencia).
   @@unique([recurrenceId, dataCompra])
@@ -246,6 +267,21 @@ model Transaction {
   @@index([userId, mesCompetencia])
   @@index([invoiceId])
   @@map("transactions")
+}
+
+model LiquidacaoOcorrencia {
+  id                String       @id @default(cuid())
+  ocorrenciaId      String       @map("ocorrencia_id")
+  movimentoId       String?      @unique @map("movimento_id")
+  data              DateTime     @db.Date
+  centavos          Int
+  quitaRestante     Boolean      @default(false) @map("quita_restante")
+  criadoEm          DateTime     @default(now()) @map("criado_em")
+  ocorrencia        Transaction  @relation("Ocorrencia", fields: [ocorrenciaId], references: [id], onDelete: Restrict)
+  movimento         Transaction? @relation("MovimentoBancario", fields: [movimentoId], references: [id], onDelete: Restrict)
+
+  @@index([ocorrenciaId])
+  @@map("liquidacoes_ocorrencia")
 }
 
 model InstallmentPurchase {
@@ -330,6 +366,9 @@ model PluggyMovimento {
   contaId     String    @map("conta_id")
   contaNome   String    @map("conta_nome")
   data        DateTime? @db.Date
+  ocorridoEm  DateTime? @map("ocorrido_em")
+  tipoConta   String?   @map("tipo_conta")
+  faseBanco   String?   @map("fase_banco")
   centavos    Int?
   descricao   String
   motivo      String

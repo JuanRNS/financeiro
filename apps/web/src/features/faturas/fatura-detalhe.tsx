@@ -29,12 +29,37 @@ function Info({ rotulo, children }: { rotulo: string; children: ReactNode }) {
 }
 
 function Pagamento({ fatura, contas }: { fatura: Detalhe; contas: Conta[] }) {
-  if (fatura.status === "paga") return <CancelarPagamento fatura={fatura} />;
+  const pagamentos = fatura.pagamentos ?? [];
+  const temManual = pagamentos.some((p) => p.origem !== "pluggy");
+  if (fatura.status === "paga" && !pagamentos.some((p) => p.status === "prevista")) {
+    return temManual ? <CancelarPagamento fatura={fatura} /> : null;
+  }
   const cartao = contas.find((c) => c.id === fatura.accountId)?.cartao;
   if (cartao && !faturaPagavel(fatura, cartao)) {
     return <Vazio>Fatura de ciclo futuro: o pagamento fica disponível quando ela for a fatura do ciclo atual.</Vazio>;
   }
-  return fatura.totalCentavos > 0 ? <PagarFatura fatura={fatura} contas={contas} /> : <Vazio>Fatura sem valor a pagar.</Vazio>;
+  if (fatura.totalCentavos <= 0) return <Vazio>Fatura sem valor a pagar.</Vazio>;
+  return (
+    <>
+      <PagarFatura fatura={fatura} contas={contas} />
+      {pagamentos.length > 0 && (
+        <Card>
+          <CardHeader><CardTitle>Pagamentos registrados</CardTitle></CardHeader>
+          <CardContent>
+            <ul className="grid gap-2">
+              {pagamentos.map((p) => (
+                <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span>{formatarData(p.dataCompra)} · {p.status === "prevista" ? "Agendado" : "Confirmado"}</span>
+                  <Dinheiro centavos={p.valorCentavos} />
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+      {temManual && <CancelarPagamento fatura={fatura} />}
+    </>
+  );
 }
 
 export function FaturaDetalhe({ id }: { id: string }) {

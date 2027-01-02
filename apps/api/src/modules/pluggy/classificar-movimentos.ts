@@ -1,3 +1,4 @@
+import { centavosPluggy } from "./centavos-pluggy";
 import type { DataISO } from "@financeiro/shared";
 import { z } from "zod";
 import type { PluggyConta, PluggyTransacao } from "./pluggy.tipos";
@@ -99,7 +100,7 @@ export function classificarMovimentos(movimentos: Movimento[], inicio: DataISO, 
     const data = dataISO.safeParse(transacao.date.slice(0, 10)).data;
     if (data && (data < inicio || data > hoje)) continue;
     const valor = transacao.amountInAccountCurrency ?? (transacao.currencyCode === "BRL" ? transacao.amount : null);
-    const centavos = valor === null ? null : Math.round(Math.abs(valor) * 100);
+    const centavos = valor === null ? null : Math.abs(centavosPluggy(valor));
     if (!id || !data || conta.currencyCode !== "BRL" || !centavos || centavos > 2_147_483_647 ||
         !["BANK", "CREDIT"].includes(conta.type) || !["CREDIT", "DEBIT"].includes(transacao.type)) {
       resultado.push({ id, tipo: "revisao", motivo: "dados_incompletos" });

@@ -6,6 +6,7 @@ import { PrismaService } from "../../common/prisma.service";
 import { Relogio } from "../../common/relogio";
 import { paraDate } from "../transactions/datas";
 import { InvoicesService } from "../transactions/invoices.service";
+import { calcularCaixaDoUsuario } from "./caixa.service";
 
 const FATURAS_SEM_DETALHAMENTO = "Faturas sem detalhamento";
 
@@ -19,11 +20,15 @@ export class DashboardService {
 
   async painel(mes: Mes): Promise<PainelMes> {
     const userId = await usuarioAtualId(this.prisma);
+    const dataAtual = this.relogio.hoje();
     const vencimento = { gte: paraDate(`${mes}-01`), lt: paraDate(`${somarMeses(mes, 1)}-01`) };
     // As compras e as faturas precisam ser lidas no mesmo instante para a diferença não contar compras duas vezes.
-    const [linhas, cartoes] = await this.prisma.$transaction([
-      this.prisma.transaction.findMany({
-        where: { userId, mesCompetencia: mes, tipo: { in: ["gasto", "receita"] }, status: { not: "cancelada" } },
+    const [linhas, cartoes, caixa, faturasAbertas] = await this.prisma.$transaction(async (tx) => {
+      const linhas = await tx.transaction.findMany({
+        where: {
+          userId, account: { oculta: false }, mesCompetencia: mes, tipo: { in: ["gasto", "receita"] },
+          status: { not: "cancelada" }, liquidacaoBancaria: null,
+        },
         select: {
           tipo: true,
           status: true,
@@ -33,10 +38,11 @@ export class DashboardService {
           installmentPurchaseId: true,
           recurrenceId: true,
           category: { select: { nome: true, cor: true } },
+          liquidacoes: { select: { centavos: true, quitaRestante: true } },
         },
-      }),
-      this.prisma.creditCard.findMany({
-        where: { account: { userId }, pluggyBills: { some: { vencimento } } },
+      });
+      const cartoes = await tx.creditCard.findMany({
+        where: { account: { userId, oculta: false }, pluggyBills: { some: { vencimento } } },
         select: {
           accountId: true,
           pluggyBills: { where: { vencimento }, select: { vencimento: true, fechamento: true, totalCentavos: true } },
@@ -58,20 +64,26 @@ export class DashboardService {
             },
           },
         },
-      }),
-    ], { isolationLevel: "RepeatableRead" });
+      });
+      const { caixa, restantePorFatura } = await calcularCaixaDoUsuario(tx, userId, mes, dataAtual);
+      const faturasAbertas = await this.faturas.aPagarDoUsuario(tx, userId, dataAtual, restantePorFatura);
+      return [linhas, cartoes, caixa, faturasAbertas] as const;
+    }, { isolationLevel: "RepeatableRead", timeout: 15_000 });
 
     const totais = { receitaPrevista: 0, receitaRecebida: 0, gastoPrevisto: 0, gastoConfirmado: 0, parcelas: 0, recorrencias: 0 };
     const porCategoria = new Map<string, { categoria: string; cor: string; totalCentavos: number }>();
     for (const linha of linhas) {
-      const valor = linha.valorCentavos;
+      const liquidado = linha.liquidacoes.reduce((soma, baixa) => soma + baixa.centavos, 0);
+      const realizado = linha.liquidacoes.length ? liquidado : linha.status === "confirmada" ? linha.valorCentavos : 0;
+      const previsto = linha.status === "prevista" ? linha.valorCentavos - liquidado : 0;
+      const valor = realizado + previsto;
       if (linha.tipo === "receita") {
-        if (linha.status === "prevista") totais.receitaPrevista += valor;
-        else totais.receitaRecebida += valor;
+        totais.receitaPrevista += previsto;
+        totais.receitaRecebida += realizado;
         continue;
       }
-      if (linha.status === "prevista") totais.gastoPrevisto += valor;
-      else totais.gastoConfirmado += valor;
+      totais.gastoPrevisto += previsto;
+      totais.gastoConfirmado += realizado;
       if (linha.installmentPurchaseId) totais.parcelas += valor;
       if (linha.recurrenceId) totais.recorrencias += valor;
       const categoria = linha.category ?? { nome: "Sem categoria", cor: "#6b7280" };
@@ -80,7 +92,7 @@ export class DashboardService {
       porCategoria.set(categoria.nome, atual);
     }
 
-    const hoje = paraDate(this.relogio.hoje());
+    const hoje = paraDate(dataAtual);
     let complemento = 0;
     for (const { accountId, pluggyBills, account } of cartoes) {
       const [banco] = pluggyBills;
@@ -122,10 +134,10 @@ export class DashboardService {
       gastos: { previstosCentavos: totais.gastoPrevisto, confirmadosCentavos: totais.gastoConfirmado },
       parcelasDoMesCentavos: totais.parcelas,
       recorrenciasDoMesCentavos: totais.recorrencias,
-      faturasAbertas: await this.faturas.aPagar(),
+      faturasAbertas,
       gastosPorCategoria: [...porCategoria.values()].sort((a, b) => b.totalCentavos - a.totalCentavos),
-      saldoProjetadoCentavos:
-        totais.receitaPrevista + totais.receitaRecebida - totais.gastoPrevisto - totais.gastoConfirmado,
+      caixa,
+      saldoProjetadoCentavos: caixa.saldoFinalCentavos,
     };
   }
 }

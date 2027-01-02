@@ -10,6 +10,7 @@ import { paraDate } from "../transactions/datas";
 import { identificarInstituicao, itensConfigurados } from "./itens-configurados";
 import { clientePluggyConfigurado, PluggyErro } from "./pluggy.client";
 import type { PluggyConta, PluggyTransacao } from "./pluggy.tipos";
+import { ehSaqueCartaoPix } from "./saque-cartao-pix";
 
 const DIA_MS = 86_400_000;
 const dataISO = z.iso.date();
@@ -19,7 +20,8 @@ function contaBancaria(conta: PluggyConta): boolean {
 }
 
 function prepararEntrada(transacao: PluggyTransacao, { inicio, fim }: ConsultaEntradasPluggyDados) {
-  if (transacao.status !== "POSTED" || transacao.type !== "CREDIT" || !transacao.id) return null;
+  if (transacao.status !== "POSTED" || transacao.type !== "CREDIT" || !transacao.id ||
+      ehSaqueCartaoPix(transacao.description)) return null;
   const data = dataISO.safeParse(transacao.date.slice(0, 10)).data;
   if (!data || data < inicio || data > fim) return null;
   const valor = transacao.amountInAccountCurrency ?? (transacao.currencyCode === "BRL" ? transacao.amount : null);

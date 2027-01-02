@@ -36,7 +36,7 @@ export function FaturasAbertas({ faturas, className }: { faturas: PainelMes["fat
                       Vence em {formatarData(fatura.dataVencimento)}
                     </span>
                   </div>
-                  <Dinheiro centavos={fatura.totalCentavos} className="text-sm font-medium" />
+                  <Dinheiro centavos={fatura.restanteCentavos ?? fatura.totalCentavos} className="text-sm font-medium" />
                   <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 </Link>
               </li>

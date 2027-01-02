@@ -39,9 +39,13 @@ export function Totais({ painel }: { painel: PainelMes }) {
         <div aria-hidden="true" className="pointer-events-none absolute -top-14 -right-16 size-64 rounded-[45%] border border-hero-muted/15" />
         <div aria-hidden="true" className="pointer-events-none absolute -top-4 -right-20 size-56 rounded-[45%] border border-hero-muted/15" />
         <CardHeader className="relative gap-2">
-          <h2 className="text-sm font-medium text-hero-muted">Saldo projetado</h2>
-          <Dinheiro centavos={painel.saldoProjetadoCentavos} className="text-left text-[clamp(1.75rem,4vw,2.25rem)] leading-tight font-bold tracking-tight" />
-          <p className="max-w-80 text-sm leading-relaxed text-hero-muted">Receitas previstas e recebidas menos gastos previstos e confirmados.</p>
+          <h2 className="text-sm font-medium text-hero-muted">{painel.caixa.periodo === "historico" ? "Saldo final histórico" : "Saldo final projetado"}</h2>
+          {painel.caixa.saldoFinalCentavos === null
+            ? <p className="text-left text-lg font-semibold">Indisponível</p>
+            : <Dinheiro centavos={painel.caixa.saldoFinalCentavos} className="text-left text-[clamp(1.75rem,4vw,2.25rem)] leading-tight font-bold tracking-tight" />}
+          <p className="max-w-80 text-sm leading-relaxed text-hero-muted">
+            {painel.caixa.periodo === "historico" ? "Saldo apurado ao fim do mês." : painel.caixa.periodo === "atual" ? "Projeção até o fim do mês, considerando os movimentos pendentes." : "Projeção do mês com o saldo transportado e os movimentos previstos."}
+          </p>
         </CardHeader>
       </Card>
       <div className="grid min-w-0 gap-4 sm:grid-cols-[repeat(2,minmax(0,1fr))]">

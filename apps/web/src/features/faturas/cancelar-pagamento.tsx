@@ -13,14 +13,14 @@ export function CancelarPagamento({ fatura }: { fatura: FaturaDetalhe }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Fatura paga</CardTitle>
-        <CardDescription>Cancelar o pagamento desfaz a transferência e devolve a fatura para fechada (ou aberta, se ainda não fechou).</CardDescription>
+        <CardTitle>Pagamentos manuais</CardTitle>
+        <CardDescription>O cancelamento remove os registros manuais do cálculo da fatura.</CardDescription>
       </CardHeader>
       <CardContent>
         <Confirmar
           gatilho={<Button variant="outline">Cancelar pagamento</Button>}
           titulo="Cancelar pagamento da fatura?"
-          descricao="A transferência do pagamento é cancelada e o valor volta para a conta de origem. A fatura passa a contar como a pagar de novo."
+          descricao="Os pagamentos manuais desta fatura serão cancelados no sistema. Confira o extrato antes de confirmar."
           rotuloConfirmar="Cancelar pagamento"
           aoConfirmar={() => cancelar.mutateAsync(undefined)}
         />

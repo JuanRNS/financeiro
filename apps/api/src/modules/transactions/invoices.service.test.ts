@@ -157,3 +157,23 @@ test("cancelar pagamento de fatura não paga responde 409", async () => {
   expect(erro).toBeInstanceOf(ConflictException);
   expect((erro as ConflictException).message).toBe("Fatura de 10/2026 não está paga");
 });
+
+test("liquida fatura em duas partes e conserva os valores efetivamente pagos", async () => {
+  const invoiceId = await comprarNoNubank("2026-10-01", 4000);
+  const parcial = await faturas.pagar(invoiceId, { contaOrigemId: corrente, data: "2026-10-10", valorCentavos: 1350 });
+  expect(parcial.status).toBe("fechada");
+  expect(parcial.pagamentos.map((p) => p.valorCentavos)).toEqual([1350]);
+  const integral = await faturas.pagar(invoiceId, { contaOrigemId: corrente, data: "2026-10-12" });
+  expect(integral.status).toBe("paga");
+  expect(integral.pagamentos.map((p) => p.valorCentavos)).toEqual([1350, 2650]);
+});
+
+test("agendamento de fatura não é um pagamento efetivo", async () => {
+  const invoiceId = await comprarNoNubank("2026-10-01", 4000);
+  const agendamento = await faturas.pagar(invoiceId, { contaOrigemId: corrente, data: "2026-10-18" });
+  expect(agendamento.pagamentos[0]?.status).toBe("confirmada");
+  const outroId = await comprarNoNubank("2026-10-12", 2500);
+  const previsto = await faturas.pagar(outroId, { contaOrigemId: corrente, data: "2026-10-19" });
+  expect(previsto.status).not.toBe("paga");
+  expect(previsto.pagamentos[0]?.status).toBe("prevista");
+});

@@ -18,6 +18,7 @@ const ORIGEM_DAS_LINHAS = "web";
 const previstasFuturas = (recurrenceId: string, hoje: DataISO) =>
   ({
     recurrenceId,
+    liquidacoes: { none: {} },
     status: "prevista",
     dataCompra: { gte: paraDate(hoje) },
     OR: [{ invoiceId: null }, { invoice: { status: "aberta" } }],

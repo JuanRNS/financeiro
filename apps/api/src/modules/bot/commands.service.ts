@@ -33,8 +33,8 @@ export class CommandsService {
       `Gastos confirmados: ${formatarCentavos(p.gastos.confirmadosCentavos)}`,
       `Parcelas do mês: ${formatarCentavos(p.parcelasDoMesCentavos)}`,
       `Recorrências do mês: ${formatarCentavos(p.recorrenciasDoMesCentavos)}`,
-      `Saldo projetado: ${formatarCentavos(p.saldoProjetadoCentavos)}`,
-      `Faturas a pagar: ${p.faturasAbertas.length} (${formatarCentavos(p.faturasAbertas.reduce((soma, f) => soma + f.totalCentavos, 0))})`,
+      `Saldo projetado: ${p.saldoProjetadoCentavos === null ? "indisponível" : formatarCentavos(p.saldoProjetadoCentavos)}`,
+      `Faturas a pagar: ${p.faturasAbertas.length} (${formatarCentavos(p.faturasAbertas.reduce((soma, f) => soma + (f.restanteCentavos ?? f.totalCentavos), 0))})`,
     ].join("\n");
   }
 
@@ -43,7 +43,7 @@ export class CommandsService {
     if (aPagar.length === 0) return TEXTOS.nenhumaFatura;
     const linhas = aPagar.map(
       (f) =>
-        `• ${f.conta} (${mesLegivel(f.mesReferencia)}): ${formatarCentavos(f.totalCentavos)}, vence em ${dataLegivel(f.dataVencimento)} — ${STATUS_DA_FATURA[f.status]}`,
+        `• ${f.conta} (${mesLegivel(f.mesReferencia)}): ${formatarCentavos(f.restanteCentavos ?? f.totalCentavos)}, vence em ${dataLegivel(f.dataVencimento)} — ${STATUS_DA_FATURA[f.status]}`,
     );
     return ["Faturas a pagar:", ...linhas].join("\n");
   }

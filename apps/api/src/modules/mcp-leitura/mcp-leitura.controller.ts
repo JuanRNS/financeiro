@@ -37,8 +37,8 @@ export class McpLeituraController {
       const dados = await (async () => {
         switch (nome) {
           case "consultar_resumo_mensal": {
-            const { receitas, gastos, parcelasDoMesCentavos, recorrenciasDoMesCentavos, saldoProjetadoCentavos } = await this.painel.painel(mes);
-            return { mesCompetencia: mes, receitas, gastos, parcelasDoMesCentavos, recorrenciasDoMesCentavos, saldoProjetadoCentavos };
+            const { receitas, gastos, parcelasDoMesCentavos, recorrenciasDoMesCentavos, saldoProjetadoCentavos, caixa } = await this.painel.painel(mes);
+            return { mesCompetencia: mes, receitas, gastos, parcelasDoMesCentavos, recorrenciasDoMesCentavos, saldoProjetadoCentavos, caixa };
           }
           case "consultar_gastos_por_categoria": {
             const p = await this.painel.painel(mes);
@@ -74,11 +74,15 @@ export class McpLeituraController {
           }
           case "consultar_faturas_bancarias": {
             const { cartoes } = await this.faturasPluggy.listar();
-            return { mesVencimento: mes, statusPagamentoDisponivel: false, cartoes: limitar(cartoes.map(c => ({
-              nome: c.nome, ultimaConsulta: c.consultadoEm, faturas: limitar(c.faturas.filter(f => f.vencimento.startsWith(mes)).map(f => ({
-                vencimento: f.vencimento, fechamento: f.fechamento, totalCentavos: f.totalCentavos,
-              }))),
-            }))) };
+            const faturasDoMes = cartoes.map(c => ({
+              nome: c.nome, ultimaConsulta: c.consultadoEm,
+              faturas: c.faturas.filter(f => f.vencimento.startsWith(mes)).map(({ id: _id, ...f }) => f),
+            }));
+            return {
+              mesVencimento: mes,
+              statusPagamentoDisponivel: faturasDoMes.some(c => c.faturas.some(f => f.fontePagamento)),
+              cartoes: limitar(faturasDoMes.map(c => ({ ...c, faturas: limitar(c.faturas) }))),
+            };
           }
         }
       })();

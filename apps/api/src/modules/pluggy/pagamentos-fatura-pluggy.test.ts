@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { PluggyFatura } from "./pluggy.tipos";
-import { pagamentosCompartilhados, situacaoPagamento, valorPagoDaFatura } from "./pagamentos-fatura-pluggy";
+import { pagamentosCompartilhados, pagamentosNosCiclos, situacaoPagamento, valorPagoDaFatura } from "./pagamentos-fatura-pluggy";
 
 const fatura: PluggyFatura = {
   id: "sintetica", billClosingDate: "2026-12-10", dueDate: "2026-12-17",
@@ -36,4 +36,39 @@ test("desconsidera registros antigos, futuros, duplicados em outros ciclos e moe
 test("distingue ausência do campo e lista vazia de pagamentos", () => {
   expect(valorPagoDaFatura(fatura, hoje, new Set())).toBeUndefined();
   expect(valorPagoDaFatura({ ...fatura, payments: [] }, hoje, new Set())).toBeNull();
+});
+
+test("atribui um pagamento integral de valor exato ao ciclo anterior com data compatível", () => {
+  const anterior = { ...fatura, id: "anterior", billClosingDate: "2026-10-01", dueDate: "2026-10-10" };
+  const recebido = { ...pagamento, amount: 100, paymentDate: "2026-10-05" };
+  const posterior = { ...fatura, payments: [recebido] };
+  const faturas = pagamentosNosCiclos([posterior, anterior], hoje);
+  expect(valorPagoDaFatura(faturas[1]!, hoje, new Set())).toBe(10000);
+  expect(valorPagoDaFatura(faturas[0]!, hoje, new Set())).toBeNull();
+  expect(posterior.payments).toEqual([recebido]);
+});
+
+test("não atribui pagamentos antigos que sejam parciais, tenham valor ou ciclo ambíguo", () => {
+  const anterior = { ...fatura, id: "anterior", billClosingDate: "2026-10-01", dueDate: "2026-10-10" };
+  const recebido = { ...pagamento, amount: 100, paymentDate: "2026-10-05" };
+  const posterior = { ...fatura, payments: [recebido] };
+  const faturas = pagamentosNosCiclos([posterior, anterior, { ...anterior, id: "duplicada" }], hoje);
+  expect(faturas[1]?.payments).toBeUndefined();
+  for (const p of [{ ...recebido, amount: 99 }, { ...recebido, valueType: "INSTALLMENT_PAYMENT" }]) {
+    expect(pagamentosNosCiclos([{ ...posterior, payments: [p] }, anterior], hoje)[1]?.payments).toBeUndefined();
+  }
+});
+
+test("confirma o ciclo anterior quando pagamentos distintos da fatura seguinte cobrem o valor", () => {
+  const anterior = { ...fatura, id: "anterior", billClosingDate: "2026-11-05", dueDate: "2026-11-17" };
+  const partes = [
+    { ...pagamento, id: "parte-a", amount: 60, paymentDate: "2026-11-06" },
+    { ...pagamento, id: "parte-b", amount: 41, paymentDate: "2026-11-16" },
+  ];
+  const posterior = { ...fatura, payments: [...partes, pagamento] };
+  const ciclos = pagamentosNosCiclos([posterior, anterior], hoje);
+  expect(valorPagoDaFatura(ciclos[1]!, hoje, new Set())).toBe(10100);
+  expect(valorPagoDaFatura(ciclos[0]!, hoje, new Set())).toBe(6000);
+  const antigo = { ...anterior, id: "intermediario", billClosingDate: "2026-11-27", dueDate: "2026-12-05" };
+  expect(pagamentosNosCiclos([posterior, anterior, antigo], hoje)[1]?.payments).toBeUndefined();
 });

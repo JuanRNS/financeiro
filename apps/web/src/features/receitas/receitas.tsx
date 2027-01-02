@@ -2,22 +2,22 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { CheckIcon } from "lucide-react";
 import { Cabecalho } from "@/components/cabecalho";
 import { AlertaErro, Carregando, Vazio } from "@/components/estados";
 import { CampoTexto } from "@/components/campos";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ValorLancamento } from "@/components/valor";
 import { api } from "@/lib/api";
-import { chaves, nomeDe, useAcao, useCategorias, useContas } from "@/lib/consultas";
+import { chaves, nomeDe, useCategorias, useContas } from "@/lib/consultas";
 import { formatarData } from "@/lib/formatos";
+import { LiquidarOcorrencia } from "./liquidar-ocorrencia";
 import type { Categoria, Conta, Lancamento } from "@/lib/tipos";
 
-function Linha({ receita, contas, categorias }: { receita: Lancamento; contas: Conta[]; categorias: Categoria[] }) {
-  const confirmar = useAcao(() => api.criar(`incomes/${receita.id}/confirm`));
+type ReceitaPrevista = Lancamento & { restanteCentavos?: number };
+
+function Linha({ receita, contas, categorias }: { receita: ReceitaPrevista; contas: Conta[]; categorias: Categoria[] }) {
   return (
     <TableRow>
       <TableCell data-label="Data" className="valor text-left">{formatarData(receita.dataCompra)}</TableCell>
@@ -29,20 +29,12 @@ function Linha({ receita, contas, categorias }: { receita: Lancamento; contas: C
         <span className="block text-sm text-muted-foreground">
           {nomeDe(categorias, receita.categoryId)} · {nomeDe(contas, receita.accountId)}
         </span>
-        {confirmar.error && (
-          <span role="alert" className="block text-xs text-destructive">
-            {confirmar.error.message}
-          </span>
-        )}
       </TableCell>
-      <TableCell data-label="Valor" className="text-right">
-        <ValorLancamento centavos={receita.valorCentavos} tipo="receita" />
+      <TableCell data-label="A receber" className="text-right">
+        <ValorLancamento centavos={receita.restanteCentavos ?? receita.valorCentavos} tipo="receita" />
       </TableCell>
       <TableCell data-label="Ações" className="text-right">
-        <Button variant="outline" size="sm" disabled={confirmar.isPending} onClick={() => confirmar.mutate(undefined)}>
-          <CheckIcon aria-hidden="true" />
-          {confirmar.isPending ? "Marcando…" : "Marcar recebida"}
-        </Button>
+        <LiquidarOcorrencia id={receita.id} tipo="receita" rotulo="Marcar recebida" />
       </TableCell>
     </TableRow>
   );
@@ -51,7 +43,7 @@ function Linha({ receita, contas, categorias }: { receita: Lancamento; contas: C
 export function Receitas() {
   const contas = useContas();
   const categorias = useCategorias();
-  const consulta = useQuery({ queryKey: chaves.receitas, queryFn: () => api.obter<Lancamento[]>("incomes?status=prevista") });
+  const consulta = useQuery({ queryKey: chaves.receitas, queryFn: () => api.obter<ReceitaPrevista[]>("incomes?status=prevista") });
   const [busca, setBusca] = useState("");
   const visiveis = (consulta.data ?? []).filter((receita) => receita.descricao.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR").includes(busca.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR")));
 
@@ -75,7 +67,7 @@ export function Receitas() {
                 <TableRow>
                   <TableHead scope="col" className="w-28">Data</TableHead>
                   <TableHead scope="col">Descrição</TableHead>
-                  <TableHead scope="col" className="text-right">Valor</TableHead>
+                  <TableHead scope="col" className="text-right">A receber</TableHead>
                   <TableHead scope="col" className="text-right"><span className="sr-only">Ações</span></TableHead>
                 </TableRow>
               </TableHeader>

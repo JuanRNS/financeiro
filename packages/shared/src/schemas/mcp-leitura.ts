@@ -9,7 +9,7 @@ const faturaInput = z.strictObject({ id: z.string().min(1).max(128) });
 export const consultasMcp = {
   consultar_resumo_mensal: {
     schema: mesInput,
-    descricao: "Resumo por competência (AAAA-MM, padrão mês atual): receitas recebidas/previstas, gastos confirmados/previstos, parcelas, recorrências e saldo projetado. Não confundir saldo projetado com saldo disponível em conta. Transferências e cancelados ficam fora.",
+    descricao: "Resumo mensal (AAAA-MM, padrão mês atual). Inclui totais por competência e um bloco caixa com saldo bancário, valores realizados e pendentes, saldo final contínuo e limitações. O saldo final pode ser nulo quando faltar evidência suficiente.",
   },
   consultar_saldos: {
     schema: vazio,
@@ -25,7 +25,7 @@ export const consultasMcp = {
   },
   consultar_faturas_bancarias: {
     schema: mesInput,
-    descricao: "Faturas oficiais já armazenadas pela Pluggy, do mês de vencimento solicitado (AAAA-MM, padrão atual). Mostra última consulta disponível; não sincroniza bancos, não informa se a fatura foi paga, e não deve ser somada à fatura interna.",
+    descricao: "Faturas oficiais já armazenadas pela Pluggy, do mês de vencimento solicitado (AAAA-MM, padrão atual). Mostra a última consulta e a situação do pagamento com sua origem quando conhecida. Consulta somente de leitura. Use um único total por ciclo.",
   },
   consultar_gastos_por_categoria: {
     schema: mesInput,

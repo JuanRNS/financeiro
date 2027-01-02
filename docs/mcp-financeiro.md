@@ -4,11 +4,11 @@ O container `mcp` é independente da interface web e não acessa o PostgreSQL. E
 
 ## Ferramentas
 
-- `consultar_resumo_mensal`: receitas, gastos e saldo projetado por competência.
+- `consultar_resumo_mensal`: receitas e gastos por competência, com caixa realizado e projeção contínua. `saldoProjetadoCentavos` recebe o saldo final de caixa e pode ser nulo se faltar referência confiável.
 - `consultar_saldos`: saldos locais confirmados, limites contratados de cartões.
 - `consultar_faturas`: sem mês, faturas a pagar; com mês, faturas da competência.
 - `detalhar_fatura`: itens de uma fatura interna pelo id devolvido na listagem.
-- `consultar_faturas_bancarias`: faturas oficiais da Pluggy já persistidas, sem disparar sincronização.
+- `consultar_faturas_bancarias`: faturas oficiais da Pluggy já persistidas, com a situação e a origem da confirmação do pagamento quando disponível. A consulta é de leitura.
 - `consultar_gastos_por_categoria`: totais por categoria (previstos e confirmados).
 
 As consultas retornam valores inteiros em centavos de real, fonte e instante da consulta. Listas têm até 50 itens e informam truncamento; não use uma lista truncada como total. Faturas internas e oficiais não devem ser somadas. Saldo local não é saldo bancário em tempo real.

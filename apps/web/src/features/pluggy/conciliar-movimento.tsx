@@ -32,6 +32,7 @@ export function ConciliarMovimento({ item, aoFechar, aoConfirmar }: {
   const consulta = useQuery({ queryKey: ["pluggy", "conciliacao", item.externalId], queryFn: () => api.obter<OpcoesConciliacaoPluggy>(`${caminho}/opcoes`) });
   const confirmar = useAcao((dados: ConciliacaoPluggyDados) => api.criar(`${caminho}/confirmar`, dados), aoConfirmar);
   const opcoes = consulta.data;
+  const despesaComSinalPositivo = opcoes?.tipoIndividual === "gasto" && (item.centavos ?? 0) > 0;
   const selecionada = opcoes?.contrapartes.find((par) => par.externalId === contraparteId && par.tipo === tipo);
   const tipoCategoria = tipo === "estorno" ? "gasto" : opcoes?.tipoIndividual;
   const categoria = categorias.data?.find((local) => local.id === categoriaId && local.tipo === tipoCategoria);
@@ -93,10 +94,17 @@ export function ConciliarMovimento({ item, aoFechar, aoConfirmar }: {
                   {contrapartes.length > 0 && (
                     <p className="text-sm text-[var(--warning)]">Há movimentos correspondentes. Confira se esta entrada é uma receita ou despesa antes de confirmar.</p>
                   )}
-                  <p className="text-sm text-muted-foreground">
-                    {tipo === "estorno" ? "O valor reduz os gastos confirmados do mês."
-                      : `O valor entra nos totais do mês como ${tipoIndividual === "receita" ? "receita recebida" : "despesa confirmada"}.`}
-                  </p>
+                  {despesaComSinalPositivo ? (
+                    <p className="text-sm text-aviso">
+                      O banco enviou o saque com sinal positivo. Ao confirmar, ele entra como despesa.
+                      Confira se o gasto correspondente já foi lançado.
+                    </p>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {tipo === "estorno" ? "O valor reduz os gastos confirmados do mês."
+                        : `O valor entra nos totais do mês como ${tipoIndividual === "receita" ? "receita recebida" : "despesa confirmada"}.`}
+                    </p>
+                  )}
                 </>
               )}
               {(tipo === "transferencia" || tipo === "pagamento_cartao") && (

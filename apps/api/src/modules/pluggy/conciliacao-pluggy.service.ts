@@ -6,6 +6,7 @@ import { PrismaService } from "../../common/prisma.service";
 import { Relogio } from "../../common/relogio";
 import type { PluggyMovimento, Prisma } from "../../generated/prisma/client";
 import { paraDataISO } from "../transactions/datas";
+import { ehSaqueCartaoPix } from "./saque-cartao-pix";
 
 export const MOTIVOS_RESOLVIDOS = ["lancado", "transferencia_vinculada"];
 const JANELA_MS = 3 * 86_400_000;
@@ -23,8 +24,14 @@ function valido(movimento: PluggyMovimento, hoje: string): movimento is Moviment
     movimento.centavos !== 0 && Math.abs(movimento.centavos) <= 2_147_483_647 && movimento.motivo !== "sinal_inconsistente";
 }
 
+function tipoIndividual(movimento: MovimentoValidado, conta: ContaVinculada): OpcoesConciliacaoPluggy["tipoIndividual"] {
+  if (conta.cartao) return null;
+  return movimento.centavos > 0 && !ehSaqueCartaoPix(movimento.descricao) ? "receita" : "gasto";
+}
+
 function tipoDoPar(a: MovimentoValidado, contaA: ContaVinculada, b: MovimentoValidado, contaB: ContaVinculada): "transferencia" | "pagamento_cartao" | null {
   if (a.externalId === b.externalId || contaA.id === contaB.id || Math.abs(+a.data - +b.data) > JANELA_MS) return null;
+  if (ehSaqueCartaoPix(a.descricao) || ehSaqueCartaoPix(b.descricao)) return null;
   if (!contaA.cartao && !contaB.cartao && a.centavos === -b.centavos) return "transferencia";
   if (contaA.cartao === contaB.cartao || a.centavos >= 0 || b.centavos !== a.centavos) return null;
   const cartao = contaA.cartao ? a : b;
@@ -64,7 +71,7 @@ export class ConciliacaoPluggyService {
       const tipo = tipoDoPar(movimento, conta, item, contraparte);
       return tipo ? [{ ...camposPublicos(item), tipo }] : [];
     });
-    return { tipoIndividual: conta.cartao ? null : movimento.centavos > 0 ? "receita" : "gasto", contrapartes };
+    return { tipoIndividual: tipoIndividual(movimento, conta), contrapartes };
   }
 
   async confirmar(externalId: string, dados: ConciliacaoPluggyDados) {
@@ -87,10 +94,11 @@ export class ConciliacaoPluggyService {
 
       const base = { userId, origem: "pluggy" as const, status: "confirmada" as const };
       if ("categoriaId" in dados) {
-        if (conta.cartao) throw new BadRequestException("use uma fatura ou um pagamento para conciliar movimentos de cartão");
+        const individual = tipoIndividual(movimento, conta);
+        if (!individual) throw new BadRequestException("use uma fatura ou um pagamento para conciliar movimentos de cartão");
         const estorno = dados.tipo === "estorno";
-        if (estorno && movimento.centavos < 0) throw new BadRequestException("só uma entrada bancária pode ser registrada como estorno");
-        const tipo = !estorno && movimento.centavos > 0 ? "receita" : "gasto";
+        if (estorno && individual !== "receita") throw new BadRequestException("só uma entrada bancária pode ser registrada como estorno");
+        const tipo = estorno ? "gasto" : individual;
         const categoria = await tx.category.findFirst({ where: { id: dados.categoriaId, userId, tipo }, select: { id: true } });
         if (!categoria) throw new BadRequestException("selecione uma categoria compatível com o movimento");
         const lancamento = await tx.transaction.create({ data: {

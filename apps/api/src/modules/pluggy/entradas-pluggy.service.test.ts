@@ -51,6 +51,7 @@ test("revisa créditos confirmados, sinaliza a receita manual e registra cada en
         { ...credito, id: "estrangeira", currencyCode: "USD" },
         { ...credito, id: "fora-do-periodo", date: "2026-10-18" },
         { ...credito, id: "valor-negativo", amount: -90 },
+        { ...credito, id: "saque-cartao", amount: 37.5, description: "SAQUE CARTAO TRANSF PIX* - DOCTO: TESTE" },
       ], next: null });
     }
     throw new Error(`rota Pluggy inesperada: ${url.pathname}`);
@@ -71,6 +72,9 @@ test("revisa créditos confirmados, sinaliza a receita manual e registra cada en
     const importacao = { ...dados, categoriaId, entradas: [{ id: "entrada-1", valorCentavos: 11549, data: "2026-10-15" }] };
     await expect(servico.importar({
       ...importacao, entradas: [{ id: "entrada-1", valorCentavos: 11548, data: "2026-10-15" }],
+    })).rejects.toThrow("As entradas do banco mudaram");
+    await expect(servico.importar({
+      ...importacao, entradas: [{ id: "saque-cartao", valorCentavos: 3750, data: "2026-10-15" }],
     })).rejects.toThrow("As entradas do banco mudaram");
     const resultados = await Promise.all([servico.importar(importacao), servico.importar(importacao)]);
     expect(resultados.map(({ importadas }) => importadas).sort()).toEqual([0, 1]);

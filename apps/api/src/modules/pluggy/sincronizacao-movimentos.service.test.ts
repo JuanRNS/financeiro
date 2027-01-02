@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Logger } from "@nestjs/common";
 import { criarUsuario, limparBanco, prepararBanco, TEMPO_PREPARO_MS } from "../../../test/db";
 import { relogioFixo } from "../../../test/fixtures";
@@ -241,4 +241,28 @@ test("o corte salvo no painel substitui o ambiente sem apagar os movimentos ante
     expect((await servico.pendentes(1)).inicio).toBeNull();
     expect(await banco.transaction.count()).toBe(2);
   });
+});
+
+test("agenda de movimentos respeita o horário salvo e a pausa", async () => {
+  const { userId, servico } = await iniciar();
+  await banco.pluggyConfiguracao.create({
+    data: { userId, inicioHistorico: new Date("2026-10-01"), horariosMovimentos: ["08:15"], horariosFaturas: [] },
+  });
+  const agendar = spyOn(servico, "agendar").mockResolvedValue();
+  try {
+    setSystemTime(new Date("2026-12-20T11:14:00Z"));
+    await servico.verificarAgenda();
+    expect(agendar).not.toHaveBeenCalled();
+
+    setSystemTime(new Date("2026-12-20T11:15:00Z"));
+    await servico.verificarAgenda();
+    expect(agendar).toHaveBeenCalledTimes(1);
+
+    await banco.pluggyConfiguracao.update({ where: { userId }, data: { horariosMovimentos: [] } });
+    await servico.verificarAgenda();
+    expect(agendar).toHaveBeenCalledTimes(1);
+  } finally {
+    setSystemTime();
+    agendar.mockRestore();
+  }
 });
